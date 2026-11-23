@@ -62,8 +62,19 @@ async function closeAsk(staffId: string, d: string) {
   const st = await settings();
   const r = await send(s.tg_chat_id,
     `🌙 ${esc(s.first_name)}, перевір, будь ласка, чи позакривала записи за сьогодні (${all.length}).\nКожен візит має бути «Завершено» (з оплатою) або «Не прийшла».\n\nУсе закрила?`,
-    [[{ text: '✅ Так, усе закрила', callback_data: 'cl:' + d }], calBtn(st, d)]);
+    [[{ text: '✅ Так, усе закрила', callback_data: 'cl:' + d + ':' + staffId }], calBtn(st, d)]);
   return { ok: r.ok };
+}
+
+// хто натиснув кнопку: в одному Telegram-чаті можуть бути підключені кілька співробітниць (напр. власниці з одного телефона),
+// тож у кнопці — id співробітниці; для старих кнопок без id — за імʼям у тексті повідомлення («⏰ Анастасія, …»)
+async function whoPressed(cq: any, chat: number, id?: string) {
+  const { data } = await db.from('staff').select('id, first_name').eq('tg_chat_id', chat).eq('is_active', true);
+  const rows: any[] = data ?? [];
+  if (id) return rows.find((r) => r.id === id) ?? null;
+  if (rows.length <= 1) return rows[0] ?? null;
+  const t = String(cq.message?.text ?? '');
+  return rows.find((r) => t.includes(r.first_name + ',')) ?? rows[0];
 }
 
 // ---------- графік на наступний місяць: нагадування з 22 числа, кнопка «Готово» перевіряє month_open ----------
@@ -83,11 +94,11 @@ async function monthAsk(staffId: string, mo: string, first: boolean) {
   const t = first
     ? `📅 ${esc(s.first_name)}, відкрий, будь ласка, графік на <b>${m}</b> 🙏\nЗайди на сайт → «Графік», перевір вихідні й особливі дні та натисни «Відкрити графік на ${m}».\nПотім натисни «Готово» тут.`
     : `⏰ ${esc(s.first_name)}, нагадую: графік на <b>${m}</b> ще не відкрито — клієнтки не можуть записатись до тебе онлайн на ${m}.\nЗайди в «Графік», натисни «Відкрити графік на ${m}», а потім «Готово» тут.`;
-  const r = await send(s.tg_chat_id, t, [[{ text: '✅ Готово', callback_data: 'mo:' + mo }], schedBtn(st)]);
+  const r = await send(s.tg_chat_id, t, [[{ text: '✅ Готово', callback_data: 'mo:' + mo + ':' + staffId }], schedBtn(st)]);
   return { ok: r.ok };
 }
-async function onMonthDone(cq: any, chat: number, mo: string) {
-  const { data: s } = await db.from('staff').select('id, first_name').eq('tg_chat_id', chat).eq('is_active', true).maybeSingle();
+async function onMonthDone(cq: any, chat: number, mo: string, id?: string) {
+  const s = await whoPressed(cq, chat, id);
   if (!s) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Не знайшли вас серед персоналу', show_alert: true });
   const st = await settings(), m = monName(mo);
   if (cq.message) await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } });
@@ -96,8 +107,8 @@ async function onMonthDone(cq: any, chat: number, mo: string) {
     return send(chat, `✅ Дякую, ${esc(s.first_name)}! Графік на ${m} відкрито — клієнтки вже можуть записуватись 💛`);
   }
   await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Графік ще не відкрито' });
-  return send(chat, `😬 Упс, графік на <b>${m}</b> ще не відкрито.\nЗайди в «Графік», перевір вихідні й натисни «Відкрити графік на ${m}», потім повтори спробу й натисни «Готово».`,
-    [[{ text: '✅ Готово', callback_data: 'mo:' + mo }], schedBtn(st)]);
+  return send(chat, `😬 ${esc(s.first_name)}, графік на <b>${m}</b> ще не відкрито.\nЗайди в «Графік», перевір вихідні й натисни «Відкрити графік на ${m}», потім повтори спробу й натисни «Готово».`,
+    [[{ text: '✅ Готово', callback_data: 'mo:' + mo + ':' + s.id }], schedBtn(st)]);
 }
 
 // клієнтка натиснула «✅ Так, я буду»
@@ -119,11 +130,12 @@ async function onCallback(cq: any) {
   const chat = (cq.message?.chat?.id ?? cq.from?.id) as number;
   const vc = String(cq.data ?? '').match(/^vc:([0-9a-f-]{36})$/)?.[1];
   if (vc) return onVisitConfirm(cq, chat, vc);
-  const mo = String(cq.data ?? '').match(/^mo:(\d{4}-\d{2})$/)?.[1];
-  if (mo) return onMonthDone(cq, chat, mo);
-  const d = String(cq.data ?? '').match(/^cl:(\d{4}-\d{2}-\d{2})$/)?.[1];
-  if (!d) return tg('answerCallbackQuery', { callback_query_id: cq.id });
-  const { data: s } = await db.from('staff').select('id, first_name').eq('tg_chat_id', chat).eq('is_active', true).maybeSingle();
+  const ID = '(?::([0-9a-f-]{36}))?';
+  const mm = String(cq.data ?? '').match(new RegExp('^mo:(\\d{4}-\\d{2})' + ID + '$'));
+  if (mm) return onMonthDone(cq, chat, mm[1], mm[2]);
+  const cm = String(cq.data ?? '').match(new RegExp('^cl:(\\d{4}-\\d{2}-\\d{2})' + ID + '$'));
+  if (!cm) return tg('answerCallbackQuery', { callback_query_id: cq.id });
+  const d = cm[1], s = await whoPressed(cq, chat, cm[2]);
   if (!s) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Не знайшли вас серед персоналу', show_alert: true });
   const st = await settings();
   const open = (await dayAppts(s.id, d)).filter((a) => a.status === 'booked');   // усі незакриті записи за день, навіть пізніші
@@ -134,8 +146,8 @@ async function onCallback(cq: any) {
   }
   await tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Ще не все закрито' });
   const lines = open.map((a) => `• ${hm(a.starts_at)} — ${esc(a.clients?.name)}, ${esc(a.services?.name)}`).join('\n');
-  return send(chat, `😬 Упс, ти не закрила ${open.length} ${plural(open.length, 'запис', 'записи', 'записів')}:\n${lines}\n\nЗакрий ${open.length > 1 ? 'їх' : 'його'} у програмі, повтори спробу й натисни «Готово».`,
-    [[{ text: '✅ Готово', callback_data: 'cl:' + d }], calBtn(st, d)]);
+  return send(chat, `😬 ${esc(s.first_name)}, ти не закрила ${open.length} ${plural(open.length, 'запис', 'записи', 'записів')}:\n${lines}\n\nЗакрий ${open.length > 1 ? 'їх' : 'його'} у програмі, повтори спробу й натисни «Готово».`,
+    [[{ text: '✅ Готово', callback_data: 'cl:' + d + ':' + s.id }], calBtn(st, d)]);
 }
 
 // ---------- щомісячний звіт власниці: Excel з клієнтками за місяць (від найранішої дати) + коротко цифри ----------
@@ -338,7 +350,8 @@ async function onUpdate(up: any) {
       [[{ text: 'Мій запис (перенести / скасувати)', url: site(st) + '#/v/' + token }]]);
   }
 
-  const { data: s } = await db.from('staff').select('first_name').eq('tg_chat_id', chat).eq('is_active', true).maybeSingle();
+  const { data: ss } = await db.from('staff').select('first_name').eq('tg_chat_id', chat).eq('is_active', true);
+  const s = ss?.length ? { first_name: ss.map((x: any) => x.first_name).join(', ') } : null;
   if (s) return send(chat, `${esc(s.first_name)}, ви підключені — сповіщення приходять сюди.`, [[{ text: 'Відкрити програму', url: site(st) + '#/staff' }]]);
   return send(chat, `Вітаємо в ${esc(st.salon_name || 'NaNa studio')}! 💛\nЗаписатися онлайн — за кнопкою нижче. Після запису натисніть «Нагадування в Telegram», і ми нагадаємо про візит.`,
     [[{ text: 'Записатися онлайн', url: site(st) }]]);
