@@ -287,7 +287,7 @@ const Staff = (() => {
         <button class="btn sm" id="c-mode" title="${S.calMode === 'grid' ? 'Показати списком' : 'Показати сіткою по годинах'}">${S.calMode === 'grid' ? IC.list.replace('<svg', '<svg width="16" height="16"') + '<span class="cb-t"> Список</span>' : IC.cal.replace('<svg', '<svg width="16" height="16"') + '<span class="cb-t"> Сітка</span>'}</button>
         <button class="btn sm" id="c-block" title="Закрити час або день для запису (відпустка, лікар…)">${IC.lock}<span class="cb-t"> Закрити час</span></button>
         <button class="btn pri" id="c-new" title="Створити новий запис клієнта">${IC.plus} Запис</button></div>
-      <div class="chips scroll mb">${ms.length > 1 ? `<button class="chip ${S.calSel === 'all' ? 'on' : ''}" data-sel="all" title="Показати всіх майстрів">Усі майстри</button>` : ''}${ms.map((m) => `<button class="chip ${S.calSel === m.id ? 'on' : ''}" data-sel="${m.id}" title="Лише записи майстра ${esc(m.first_name)}">${esc(m.first_name)}</button>`).join('')}
+      <div class="chips scroll mb">${ms.length > 1 ? `<button class="chip ${S.calSel === 'all' ? 'on' : ''}" data-sel="all" title="Показати всіх майстрів">Усі майстри</button>` : ''}${ms.map((m) => `<button class="chip ${S.calSel === m.id ? 'on' : ''}" data-sel="${m.id}" title="Лише записи майстра ${esc(m.first_name)}">${esc(m.first_name)}${S.calSel !== 'all' ? '' : (() => { const k = visitGroups(dd.appts.filter((a) => a.staff_id === m.id && a.status !== 'cancel')).length; return k ? ` <span class="chip-n">${k}</span>` : ''; })()}</button>`).join('')}
         <label class="chip" title="Показувати також скасовані записи" style="gap:8px"><input type="checkbox" id="c-cn" ${S.showCancel ? 'checked' : ''} style="accent-color:var(--gr)"> скасовані</label></div>
       <div class="sm mut mb">${act.length} ${plural(act.length, 'запис', 'записи', 'записів')}${act.length ? ` · завершено ${act.filter((a) => a.status === 'done').length}` : ''}${act.some(isDue) ? ` · <b class="due-n" title="Записи, які вже минули, але не закриті">не закрито ${act.filter(isDue).length}</b>` : ''}${seesMoney() && act.length ? ` · оплачено ${money(paid)} з ${money(plan)}` : ''}</div>
       <div id="c-body"></div>
@@ -383,9 +383,12 @@ const Staff = (() => {
     // вгору-вниз гортається вся сітка (.cal-wrap), вбік — лише стовпчики майстрів (.cal-xs) разом із шапкою;
     // так палець, що йде трохи навскіс, не тягне сітку по діагоналі
     const tw = phone ? 46 : 56, cols_t = `repeat(${n},minmax(${n > 1 ? (phone ? 128 : 150) : 200}px,1fr))`;
+    // скільки візитів у кожної майстрині за день (як в EasyWeek — цифра біля імені)
+    const cnt = (m) => { const k = visitGroups(appts.filter((a) => a.staff_id === m.id && a.status !== 'cancel')).length;
+      return k ? `<span class="cal-cnt" title="${k} ${plural(k, 'запис', 'записи', 'записів')} за день">${k}</span>` : ''; };
     body.innerHTML = `<div class="cal-wrap" style="--tw:${tw}px">
       <div class="cal-hd"><button type="button" class="cal-head tm cal-fs" id="c-fs" title="${S.calFull ? 'Вийти з повноекранного режиму (Esc)' : 'Відкрити сітку на весь екран'}">${S.calFull ? FS_OFF : FS_ON}</button>
-        <div class="cal-hx"><div class="cal-hg" style="grid-template-columns:${cols_t}">${shown.map((m) => canCard(m) ? `<a class="cal-head lnk" href="#/staff/team/${m.id}" title="Відкрити картку: ${esc(fullName(m))}">${avatar(m, 's')}<span class="ell">${esc(m.first_name)}</span></a>` : `<div class="cal-head">${avatar(m, 's')}<span class="ell">${esc(m.first_name)}</span></div>`).join('')}</div></div></div>
+        <div class="cal-hx"><div class="cal-hg" style="grid-template-columns:${cols_t}">${shown.map((m) => canCard(m) ? `<a class="cal-head lnk" href="#/staff/team/${m.id}" title="Відкрити картку: ${esc(fullName(m))}">${avatar(m, 's')}<span class="ell">${esc(m.first_name)}</span>${cnt(m)}</a>` : `<div class="cal-head">${avatar(m, 's')}<span class="ell">${esc(m.first_name)}</span>${cnt(m)}</div>`).join('')}</div></div></div>
       <div class="cal-bd"><div class="cal-times" style="height:${H}px">${times}</div>
         <div class="cal-xs"><div class="cal-grid" style="grid-template-columns:${cols_t}">${cols}</div></div></div></div>`;
     if (S.day === today()) { const nm = kParts(new Date(nowMs())).min; if (nm >= s0 && nm <= s1) $$('.cal-col', body).forEach((c, i) => c.insertAdjacentHTML('beforeend', `<div class="cal-now" style="top:${y(nm)}px" title="Зараз">${i ? '' : `<span>${toHM(nm)}</span>`}</div>`)); }
