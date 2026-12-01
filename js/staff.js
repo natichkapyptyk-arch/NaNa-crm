@@ -1333,11 +1333,14 @@ const Staff = (() => {
   async function remindSheet(apptId, c, confirm = false) {   // confirm — одразу після запису: «Ви записані…» + посилання на бота
     const s = sheet({ title: confirm ? 'Надіслати клієнтці підтвердження' : 'Нагадати про візит', body: '<div class="spin"></div>' });
     const body = $('.sh-b', s.el);
-    const { data: a0, error } = await sb.from('appointments').select('visit_id, clients(id,name,phone,contact,instagram,tg_chat_id)').eq('id', apptId).single();
+    const { data: a0, error } = await sb.from('appointments').select('visit_id, client_id, starts_at, clients(id,name,phone,contact,instagram,tg_chat_id)').eq('id', apptId).single();
     if (error) { body.innerHTML = `<div class="empty">${esc(errMsg(error))}</div>`; return; }
     if (a0.clients) c = { ...c, ...a0.clients, tg_chat_id: confirm ? null : a0.clients.tg_chat_id };
+    // усі записи цієї клієнтки на цей день — і до інших майстрів — в одному повідомленні
+    const d0 = dayOf(a0.starts_at);
     const [{ data: list }, { data: v }] = await Promise.all([
-      sb.from('appointments').select('starts_at,service_id,staff_id').eq('visit_id', a0.visit_id).eq('status', 'booked').order('starts_at'),
+      sb.from('appointments').select('starts_at,service_id,staff_id').eq('client_id', a0.client_id).eq('status', 'booked')
+        .gte('starts_at', kDate(d0, 0).toISOString()).lt('starts_at', kDate(addDays(d0, 1), 0).toISOString()).order('starts_at'),
       sb.from('visits').select('token').eq('id', a0.visit_id).single()]);
     if (!list?.length) { body.innerHTML = '<div class="empty">Немає майбутніх записів для нагадування</div>'; return; }
     const set = S.settings, t0 = list[0].starts_at, nm = String(c.name || '').trim().split(/\s+/)[0];

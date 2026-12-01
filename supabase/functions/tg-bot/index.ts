@@ -362,21 +362,48 @@ async function onUpdate(up: any) {
 
 // ---------- сповіщення персоналу ----------
 async function notify(id: string) {
-  const { data: n } = await db.from('notifications').select('id, kind, title, staff_id, appointment_id, day').eq('id', id).single();
+  const { data: n } = await db.from('notifications').select('id, kind, title, staff_id, appointment_id, day, created_at, read_at').eq('id', id).single();
   if (!n) return { skip: 'no notification' };
   const { data: s } = await db.from('staff').select('tg_chat_id, notify, is_active').eq('id', n.staff_id).single();
   if (!s?.tg_chat_id || !s.is_active || s.notify?.tg === false) return { skip: 'no telegram' };
   const st = await settings();
-  const { data: a } = await db.from('appointments')
-    .select('starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram), visits(source, comment)')
-    .eq('id', n.appointment_id).single();
+  const SEL = 'id, client_id, starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram), visits(source, comment)';
+  const { data: a0 } = await db.from('appointments').select(SEL).eq('id', n.appointment_id).maybeSingle();
+  // кілька записів однієї клієнтки, зроблених разом (напр. до двох майстрів) — одне повідомлення:
+  // надсилає найперше сповіщення групи, решта мовчать
+  let list: any[] = a0 ? [a0] : [];
+  if (a0?.client_id) {
+    await new Promise((r) => setTimeout(r, 1500));   // щоб усі записи одного збереження вже були в базі
+    const t0 = new Date(n.created_at).getTime();
+    // усі, хто підключений до цього ж Telegram-чату (напр. дві власниці з одного телефона) — одна група
+    const { data: mates } = await db.from('staff').select('id').eq('tg_chat_id', s.tg_chat_id);
+    const { data: sib } = await db.from('notifications').select('id, appointment_id, created_at, read_at, appointments!inner(client_id)')
+      .in('staff_id', (mates ?? []).map((x: any) => x.id).concat(n.staff_id)).eq('kind', n.kind).eq('title', n.title).eq('appointments.client_id', a0.client_id)
+      .gte('created_at', new Date(t0 - 20000).toISOString()).lte('created_at', new Date(t0 + 20000).toISOString());
+    const grp = (sib ?? []).filter((x: any) => (x.read_at == null) === (n.read_at == null))
+      .sort((x: any, y: any) => (x.created_at === y.created_at ? (x.id < y.id ? -1 : 1) : x.created_at < y.created_at ? -1 : 1));
+    if (grp.length > 1) {
+      if (grp[0].id !== n.id) return { skip: 'grouped' };
+      const ids = [...new Set(grp.map((x: any) => x.appointment_id))];
+      const { data: more } = await db.from('appointments').select(SEL).in('id', ids).order('starts_at');
+      if (more?.length) list = more;
+    }
+  }
   const icon: Record<string, string> = { new: '🆕', cancel: '❌', move: '🔁', confirm: '✅' };
   let t = `${icon[n.kind] ?? '🔔'} <b>${esc(n.title)}</b>`;
+  const a: any = list[0];
   if (a) {
     const c: any = a.clients, v: any = a.visits;
-    t += `\n💅 ${esc((a as any).services?.name)} — ${money(a.price)}`;
-    t += `\n📅 ${day(a.starts_at)}, ${hm(a.starts_at)}–${hm(a.ends_at)}`;
-    t += `\n👩 Майстер: ${esc((a as any).staff?.first_name)}`;
+    if (list.length === 1) {
+      t += `\n💅 ${esc(a.services?.name)} — ${money(a.price)}`;
+      t += `\n📅 ${day(a.starts_at)}, ${hm(a.starts_at)}–${hm(a.ends_at)}`;
+      t += `\n👩 Майстер: ${esc(a.staff?.first_name)}`;
+    } else {
+      const days = [...new Set(list.map((x: any) => day(x.starts_at)))];
+      if (days.length === 1) t += `\n📅 ${days[0]}`;
+      for (const x of list) t += `\n💅 ${days.length > 1 ? day(x.starts_at) + ', ' : ''}${hm(x.starts_at)}–${hm(x.ends_at)} · <b>${esc(x.services?.name)}</b> — ${money(x.price)} · ${esc(x.staff?.first_name)}`;
+      t += `\n💰 Разом: ${money(list.reduce((sum: number, x: any) => sum + +x.price, 0))}`;
+    }
     const ig = igNick(c?.instagram);
     t += `\n🙋 ${esc(c?.name)}, ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'})`
       + (ig ? `\n📸 <a href="https://instagram.com/${encodeURIComponent(ig)}">instagram.com/${esc(ig)}</a>` : '');
@@ -403,23 +430,30 @@ async function remind() {
     const left = (new Date(a.starts_at).getTime() - now) / 3600e3;
     const h = hours.find((x) => left <= x);
     if (h === undefined || (a.reminded ?? []).includes(h)) continue;
-    const k = (a.visit_id ?? a.id) + '|' + h;
+    // одна клієнтка, один день — одне нагадування (навіть якщо записи до різних майстрів / різні візити)
+    const k = (a as any).clients.tg_chat_id + '|' + kDay(new Date(a.starts_at));
     if (!groups.has(k)) groups.set(k, { h, items: [] });
     groups.get(k)!.items.push(a);
   }
+  // до групи — і пізніші записи того ж дня, яким черга нагадування ще не настала (щоб не прийшло друге повідомлення)
+  for (const [k, g] of groups) for (const a of rows ?? []) {
+    if ((a as any).clients.tg_chat_id + '|' + kDay(new Date(a.starts_at)) === k && !g.items.some((x) => x.id === a.id)) g.items.push(a);
+  }
+  for (const g of groups.values()) g.items.sort((x, y) => (x.starts_at < y.starts_at ? -1 : 1));
   let sent = 0;
   for (const { h, items } of groups.values()) {
     const a: any = items[0], c: any = a.clients, v: any = a.visits ?? {};
     const left = (new Date(a.starts_at).getTime() - now) / 3600e3;
     const when = left <= 3 ? `сьогодні о ${hm(a.starts_at)}` : `${day(a.starts_at)} о ${hm(a.starts_at)}`;
     const masters = [...new Set(items.map((x: any) => x.staff?.first_name).filter(Boolean))].join(', ');
-    const svc = items.map((x: any) => `💅 <b>${esc(x.services?.name)}</b>`).join('\n');
+    const many = items.length > 1;
+    const svc = items.map((x: any) => `💅 <b>${esc(x.services?.name)}</b>${many ? ` — ${hm(x.starts_at)}, ${esc(x.staff?.first_name)}` : ''}`).join('\n');
     const ask = v.id && !v.confirmed_at;
     const btns: Btn[][] = [];
     if (ask) btns.push([{ text: '✅ Так, я буду', callback_data: 'vc:' + v.id }]);
     btns.push([{ text: 'Перенести / скасувати', url: site(st) + '#/v/' + v.token }]);
     const r = await send(c.tg_chat_id,
-      `⏰ ${esc(c.name)}, нагадуємо про запис у ${esc(st.salon_name || 'NaNa studio')}\n${svc}\n📅 ${when}\n👩 Майстер: ${esc(masters)}\n📍 ${esc(st.address || '')}`
+      `⏰ ${esc(c.name)}, нагадуємо про запис у ${esc(st.salon_name || 'NaNa studio')}\n${svc}\n📅 ${when}${many ? '' : `\n👩 Майстер: ${esc(masters)}`}\n📍 ${esc(st.address || '')}`
       + (ask ? '\n\nБудь ласка, підтвердіть, що прийдете 👇' : ''), btns);
     if (r.ok) { sent++; for (const x of items) await db.from('appointments').update({ reminded: hours.filter((y) => y >= h) }).eq('id', x.id); }
   }
