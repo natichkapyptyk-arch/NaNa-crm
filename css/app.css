@@ -544,6 +544,23 @@ body.cal-full{overflow:hidden}
 .cal-fbar .btn:not(.pri){background:transparent;border-color:rgba(255,255,255,.3);color:#fff}
 .cal-wrap.full{position:fixed;left:var(--cf-l,0px);right:0;bottom:0;top:calc(var(--cf-t,0px) + 54px + env(safe-area-inset-top));z-index:94;max-height:none;border:0;border-radius:0;box-shadow:none;padding-bottom:env(safe-area-inset-bottom)}
 @media (max-width:520px){.cal-fbar .cf-t{display:none}}
+/* смужка днів під календарем (на телефоні — над нижнім меню, як в EasyWeek) */
+.cal-days{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-top:12px;padding:5px;background:var(--card);border:1.5px solid var(--kpib);border-radius:16px;scroll-behavior:auto}
+.cal-days::-webkit-scrollbar{display:none}
+.cal-days .cd{flex:none;min-width:74px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px;border:1.5px solid transparent;border-radius:12px;background:transparent;color:var(--ink2);font:inherit;cursor:pointer}
+.cal-days .cd span{font-size:11px;color:var(--mut);font-weight:600}
+.cal-days .cd b{font-size:15px;white-space:nowrap}
+.cal-days .cd:hover{border-color:var(--kpih)}
+.cal-days .cd.td b{color:var(--hd)}
+.cal-days .cd.td{border-color:var(--yelb)}
+.cal-days .cd.on{background:var(--yel);border-color:var(--yel);color:#1e1e1c}
+.cal-days .cd.on span,.cal-days .cd.on b{color:#1e1e1c}
+.cal-days-sp{display:none}
+body.cal-full .cal-days{display:none}
+@keyframes swInR{from{transform:translateX(36px);opacity:.35}to{transform:none;opacity:1}}
+@keyframes swInL{from{transform:translateX(-36px);opacity:.35}to{transform:none;opacity:1}}
+#c-body.sw-in-r{animation:swInR .18s ease-out}
+#c-body.sw-in-l{animation:swInL .18s ease-out}
 /* календар на телефоні */
 @media (max-width:599px){
   .cal-bar{gap:4px;flex-wrap:nowrap}
@@ -556,7 +573,10 @@ body.cal-full{overflow:hidden}
   .cal-bar #c-today{padding:0 9px;font-size:13px;flex:none}
   .cal-bar .grow{flex:0 0 2px}
   /* «+ Запис» — кругла кнопка внизу праворуч, завжди під пальцем */
-  .cal-bar #c-new{position:fixed;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));z-index:65;height:54px;padding:0 20px;border-radius:999px;box-shadow:0 8px 24px rgba(30,30,28,.28);font-size:15px}
+  .cal-days{position:fixed;left:8px;right:8px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
+  .cal-days .cd{min-width:70px;padding:5px 6px}
+  .cal-days-sp{display:block;height:66px}
+  .cal-bar #c-new{position:fixed;right:14px;bottom:calc(146px + env(safe-area-inset-bottom));z-index:65;height:54px;padding:0 20px;border-radius:999px;box-shadow:0 8px 24px rgba(30,30,28,.28);font-size:15px}
   .cal-head{padding:6px 8px;font-size:13px;min-height:46px;gap:6px}
   .cal-head .ava.s{width:28px;height:28px;font-size:11px}
   .cal-times div{right:4px;font-size:11px}

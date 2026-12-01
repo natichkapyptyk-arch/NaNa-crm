@@ -290,7 +290,11 @@ const Staff = (() => {
       <div class="chips scroll mb">${ms.length > 1 ? `<button class="chip ${S.calSel === 'all' ? 'on' : ''}" data-sel="all" title="Показати всіх майстрів">Усі майстри</button>` : ''}${ms.map((m) => `<button class="chip ${S.calSel === m.id ? 'on' : ''}" data-sel="${m.id}" title="Лише записи майстра ${esc(m.first_name)}">${esc(m.first_name)}</button>`).join('')}
         <label class="chip" title="Показувати також скасовані записи" style="gap:8px"><input type="checkbox" id="c-cn" ${S.showCancel ? 'checked' : ''} style="accent-color:var(--gr)"> скасовані</label></div>
       <div class="sm mut mb">${act.length} ${plural(act.length, 'запис', 'записи', 'записів')}${act.length ? ` · завершено ${act.filter((a) => a.status === 'done').length}` : ''}${act.some(isDue) ? ` · <b class="due-n" title="Записи, які вже минули, але не закриті">не закрито ${act.filter(isDue).length}</b>` : ''}${seesMoney() && act.length ? ` · оплачено ${money(paid)} з ${money(plan)}` : ''}</div>
-      <div id="c-body"></div>`;
+      <div id="c-body"></div>
+      <div class="cal-days" id="c-days" role="tablist" aria-label="Дні">${(() => { let h = ''; for (let i = -7; i <= 35; i++) { const d = addDays(S.day, i);
+        const mo = fmtDay(d, { month: 'short' }).replace('.', ''), wd = fmtDay(d, { weekday: 'short' }).replace('.', '');
+        h += `<button type="button" class="cd ${d === S.day ? 'on' : ''} ${d === today() ? 'td' : ''}" data-d="${d}" title="${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${esc(mo.charAt(0).toUpperCase() + mo.slice(1))}</span><b>${esc(wd.charAt(0).toUpperCase() + wd.slice(1))}, ${+d.slice(8)}</b></button>`; } return h; })()}</div>
+      <div class="cal-days-sp"></div>`;
     const body = $('#c-body');
     if (!shown.length) body.innerHTML = '<div class="card empty"><div class="big">👩‍🎨</div>Немає майстрів, які приймають записи. Додайте їх у розділі «Персонал».</div>';
     else if (S.calMode === 'grid') drawGrid(body, shown, dd, appts); else drawList(body, shown, dd, appts);
@@ -307,15 +311,33 @@ const Staff = (() => {
         <input type="date" id="c-date2" value="${S.day}" aria-label="Обрати дату"></label>`;
       $('#c-date2').onchange = (e) => e.target.value && nav(e.target.value);
     }
+    // смужка днів (як в EasyWeek): обраний день — посередині
+    const cds = $('#c-days');
+    if (cds) { const on = $('.cd.on', cds); if (on) cds.scrollLeft = on.offsetLeft - (cds.clientWidth - on.offsetWidth) / 2;
+      $$('.cd', cds).forEach((b) => (b.onclick = () => b.dataset.d !== S.day && nav(b.dataset.d))); }
+    // свайп вліво / вправо по календарю — наступний / попередній день (якщо стовпчики майстрів не гортаються вбік)
+    if (S.swipeIn) { body.classList.add(S.swipeIn > 0 ? 'sw-in-r' : 'sw-in-l'); S.swipeIn = 0; }
+    let sw = null;
+    body.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1 || e.target.closest('input, textarea, select, button.cal-fs')) { sw = null; return; }
+      const t = e.touches[0], sc = e.target.closest('.cal-xs, .cal-hx');
+      const hs = sc && sc.scrollWidth > sc.clientWidth + 2 ? sc : null;
+      sw = { x: t.clientX, y: t.clientY, t: Date.now(), hs, left: hs ? hs.scrollLeft : 0 };
+    }, { passive: true });
+    body.addEventListener('touchmove', () => { if (sw && document.body.classList.contains('cal-dragging')) sw = null; }, { passive: true });
+    body.addEventListener('touchend', (e) => {
+      const g = sw; sw = null; if (!g || document.body.classList.contains('cal-dragging')) return;
+      const t = e.changedTouches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - g.t > 700) return;
+      if (g.hs) { const max = g.hs.scrollWidth - g.hs.clientWidth; if (dx < 0 && g.left < max - 2) return; if (dx > 0 && g.left > 2) return; }
+      const dir = dx < 0 ? 1 : -1; S.swipeIn = dir;
+      body.style.transition = 'transform .14s ease, opacity .14s ease'; body.style.transform = `translateX(${dir > 0 ? -36 : 36}px)`; body.style.opacity = '.35';
+      setTimeout(() => nav(addDays(S.day, dir)), 120);
+    }, { passive: true });
     $('#c-mode').onclick = () => { S.calMode = S.calMode === 'grid' ? 'list' : 'grid'; ls.set('calMode', S.calMode); if (S.calMode !== 'grid') calFull(body, false, true); pCal(main, S.day); };
     $('#c-new').onclick = () => newAppt({ mid: S.calSel !== 'all' ? S.calSel : isBoss() ? null : S.me.id, day: S.day });
     $('#c-block').onclick = () => blockSheet({ mid: S.calSel !== 'all' ? S.calSel : isBoss() ? null : S.me.id, day: S.day });
     $$('[data-sel]', main).forEach((b) => (b.onclick = () => { S.calSel = b.dataset.sel; pCal(main, S.day); }));
-    // телефон: провести пальцем вліво / вправо по списку — наступний / попередній день
-    if (S.calMode !== 'grid') { let x0 = null, y0 = 0;
-      body.addEventListener('touchstart', (e) => { const t = e.touches[0]; x0 = t.clientX > 24 && t.clientX < innerWidth - 24 ? t.clientX : null; y0 = t.clientY; }, { passive: true });
-      body.addEventListener('touchend', (e) => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
-        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) nav(addDays(S.day, dx < 0 ? 1 : -1)); }, { passive: true }); }
     $('#c-cn').onchange = (e) => { S.showCancel = e.target.checked; pCal(main, S.day); };
   }
   // картку майстра з календаря відкривають власниця/адмін (будь-яку) і майстер (лише свою)
@@ -375,7 +397,8 @@ const Staff = (() => {
     // сітка займає весь екран до нижнього меню — гортається всередині, а не вся сторінка
     const fit = () => { if (!wrap.isConnected) return removeEventListener('resize', fit); if (wrap.classList.contains('full')) { wrap.style.maxHeight = ''; return; }
       const tabs = $('#st-tabs'), tb = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.offsetHeight : 0;
-      wrap.style.maxHeight = Math.max(320, innerHeight - (wrap.getBoundingClientRect().top + scrollY) - tb - 14) + 'px'; };
+      const cd = $('#c-days'), cdh = cd && getComputedStyle(cd).position === 'fixed' ? cd.offsetHeight + 8 : 0;   // смужка днів над нижнім меню
+      wrap.style.maxHeight = Math.max(280, innerHeight - (wrap.getBoundingClientRect().top + scrollY) - tb - cdh - 14) + 'px'; };
     fit(); addEventListener('resize', fit); S.calFit = fit;
     $('#c-fs', body).onclick = () => calFull(body, !S.calFull, true);
     const first = appts[0] ? kParts(appts[0].starts_at).min : S.day === today() ? kParts(new Date(nowMs())).min : s0 + 60;
