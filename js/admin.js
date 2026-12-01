@@ -718,7 +718,7 @@ const Admin = (() => {
       const r = await fetch(SB_URL + '/functions/v1/tg-bot', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token, apikey: SB_KEY }, body: JSON.stringify({ action: 'test' }) });
       const j = await r.json().catch(() => ({})); r.ok ? toast('Надіслано — перевірте Telegram') : toast(j.error || 'Не вдалося', 'bad');
     });
-    const tgo = $('#tg-off', main); if (tgo) tgo.onclick = async () => { if (!(await confirmBox('Відʼєднати Telegram?', { ok: 'Відʼєднати', danger: true }))) return;
+    const tgo = $('#tg-off', main); if (tgo) tgo.onclick = async () => { if (!(await confirmBox(`Відʼєднати Telegram від картки «${fullName(p) || p.first_name || ''}»?`, { ok: 'Відʼєднати', danger: true, sub: 'Сповіщення цієї людини перестануть приходити в Telegram, доки вона не підключиться знову.' }))) return;
       const { error } = await sb.from('staff').update({ tg_chat_id: null }).eq('id', p.id); if (error) return toast(errMsg(error), 'bad'); await Staff.reload(); toast('Відʼєднано'); staffCard(main, p.id); };
     const lg = $('#f-login', main); if (lg) lg.onclick = () => busy(lg, async () => {
       if (isNew) return toast('Спершу створіть співробітника', 'bad');
