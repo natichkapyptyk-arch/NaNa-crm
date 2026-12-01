@@ -661,10 +661,11 @@ const Admin = (() => {
           <label class="sw" title="Дублювати сповіщення в Telegram"><input type="checkbox" data-nt="tg" ${nt.tg !== false ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>Надсилати в Telegram</span></label></div>
           <div class="hint">${p.role === 'master' ? 'Майстер отримує сповіщення лише про свої записи, а зранку — розклад лише своїх записів.' : 'Власниця й адмін отримують сповіщення про всі записи, а зранку — розклад усього салону.'}</div>
           ${!isNew && bot ? `<div class="sect"><h3>${IC.tg.replace('<svg', '<svg width="18" height="18"')} Telegram ${p.tg_chat_id ? '<span class="pill done">підключено</span>' : '<span class="pill g">не підключено</span>'}</h3>
-            ${self || Staff.isOwner() || (boss && p.role !== 'owner') ? `<div class="row wrap"><a class="btn sm ${p.tg_chat_id ? '' : 'pri'}" id="tg-open" href="https://t.me/${esc(bot)}" target="_blank" rel="noopener" title="${self ? 'Відкрити бота і натиснути Start' : 'Посилання для цього співробітника — надішліть йому'}">${p.tg_chat_id ? 'Перепідключити' : 'Підключити'}</a>
-              ${boss && !self ? `<button class="btn sm" id="tg-copy" title="Скопіювати посилання, щоб надіслати співробітнику">Скопіювати посилання</button>` : ''}
+            ${self || Staff.isOwner() || (boss && p.role !== 'owner') ? `<div class="row wrap">${self ? `<a class="btn sm ${p.tg_chat_id ? '' : 'pri'}" id="tg-open" href="https://t.me/${esc(bot)}" target="_blank" rel="noopener" title="Відкрити бота і натиснути Start">${p.tg_chat_id ? 'Перепідключити' : 'Підключити'}</a>` : ''}
+              ${boss && !self ? `<button class="btn sm ${p.tg_chat_id ? '' : 'pri'}" id="tg-share" title="Надіслати посилання співробітнику (Telegram, Viber…) — він відкриє його на своєму телефоні">📤 Надіслати посилання</button><button class="btn sm" id="tg-copy" title="Скопіювати посилання, щоб надіслати співробітнику">Скопіювати посилання</button>` : ''}
               ${self && p.tg_chat_id ? '<button class="btn sm" id="tg-test" title="Надіслати перевірне повідомлення собі в Telegram">Надіслати тест</button>' : ''}
-              ${boss && p.tg_chat_id ? '<button class="btn sm red" id="tg-off" title="Відʼєднати Telegram від цієї картки">Відʼєднати</button>' : ''}</div>` : ''}</div>` : ''}</div>
+              ${boss && p.tg_chat_id ? '<button class="btn sm red" id="tg-off" title="Відʼєднати Telegram від цієї картки">Відʼєднати</button>' : ''}</div>
+            ${!self ? `<div class="hint" style="margin-bottom:0">Посилання має відкрити <b>${esc(p.first_name || 'співробітник')}</b> на своєму телефоні. Якщо відкрити його у своєму Telegram, сповіщення цієї людини приходитимуть вам, а не їй.</div>` : ''}` : ''}</div>` : ''}</div>
         <div class="card"><h3>${IC.lock} Вхід у програму</h3>
           ${can ? `<label class="lb" for="f-lg">Логін або пошта</label><input class="inp" id="f-lg" value="${esc(p.login || '')}" autocapitalize="off" spellcheck="false" placeholder="напр. polina" ${self || boss ? '' : 'disabled'}>
           <label class="lb" for="f-pw">${p.user_id ? 'Новий пароль' : 'Пароль'}</label><input class="inp" id="f-pw" type="text" autocomplete="new-password" placeholder="${p.user_id ? 'залиште порожнім, щоб не міняти' : 'щонайменше 4 символи'}">
@@ -706,6 +707,11 @@ const Admin = (() => {
     const tgLoad = async () => { if (tgUrl) return tgUrl; const { data, error } = await sb.rpc('staff_tg_link', { p_staff: p.id });
       const link = !error && data ? data : p.tg_link; if (!link) return ''; tgUrl = `https://t.me/${bot}?start=s_${link}`; const a = $('#tg-open', main); if (a) a.href = tgUrl; return tgUrl; };
     if ($('#tg-open', main)) tgLoad();
+    const tgs = $('#tg-share', main); if (tgs) tgs.onclick = async () => { try { const u = await tgLoad(); if (!u) throw 0;
+      const text = `${p.first_name || ''}, підключи, будь ласка, сповіщення NaNa studio в Telegram: відкрий посилання на своєму телефоні й натисни «Start».`;
+      if (navigator.share) { try { await navigator.share({ text, url: u }); } catch (e) { if (e && e.name === 'AbortError') return; throw e; } }
+      else { await navigator.clipboard.writeText(text + '\n' + u); toast('Посилання скопійовано — надішліть його ' + (p.first_name || 'співробітнику')); }
+    } catch (e) { toast('Не вдалося — скористайтеся «Скопіювати посилання»', 'bad'); } };
     const tgc = $('#tg-copy', main); if (tgc) tgc.onclick = async () => { try { const u = await tgLoad(); if (!u) throw 0; await navigator.clipboard.writeText(u); toast('Посилання скопійовано — надішліть його співробітнику'); } catch (e) { toast('Не вдалося скопіювати', 'bad'); } };
     const tgt = $('#tg-test', main); if (tgt) tgt.onclick = () => busy(tgt, async () => {
       const { data: { session } } = await sb.auth.getSession();
