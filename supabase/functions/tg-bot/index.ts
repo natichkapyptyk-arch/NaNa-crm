@@ -8,6 +8,9 @@ const SB_URL = 'https://arkwtpihdaqnwhdcjpqf.supabase.co';
 const db = createClient(Deno.env.get('SUPABASE_URL') ?? SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const API = `https://api.telegram.org/bot${TOKEN}`;
 const TZ = 'Europe/Kyiv';
+// Instagram клієнта → лише нік (з «@nick», «instagram.com/nick?igsh=…» тощо); посилання веде в Instagram, а не на Telegram-нік
+const igNick = (v: unknown) => { let x = String(v ?? '').trim(); const m = x.match(/instagram\.com\/([^/?#\s]+)/i); if (m) x = m[1];
+  x = x.replace(/^@+/, '').replace(/[/?#].*$/, ''); return /^[A-Za-z0-9._]{1,30}$/.test(x) ? x : ''; };
 const CONTACT: Record<string, string> = { telegram: 'Telegram', viber: 'Viber', call: 'дзвінок', instagram: 'Instagram' };
 
 async function tg(method: string, body: Record<string, unknown> = {}) {
@@ -374,7 +377,9 @@ async function notify(id: string) {
     t += `\n💅 ${esc((a as any).services?.name)} — ${money(a.price)}`;
     t += `\n📅 ${day(a.starts_at)}, ${hm(a.starts_at)}–${hm(a.ends_at)}`;
     t += `\n👩 Майстер: ${esc((a as any).staff?.first_name)}`;
-    t += `\n🙋 ${esc(c?.name)}, ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'}${c?.instagram ? ', @' + esc(c.instagram) : ''})`;
+    const ig = igNick(c?.instagram);
+    t += `\n🙋 ${esc(c?.name)}, ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'})`
+      + (ig ? `\n📸 <a href="https://instagram.com/${encodeURIComponent(ig)}">instagram.com/${esc(ig)}</a>` : '');
     if (v?.comment) t += `\n💬 ${esc(v.comment)}`;
     if (n.kind === 'cancel' && a.cancel_reason) t += `\nПричина: ${esc(a.cancel_reason)}`;
   }
