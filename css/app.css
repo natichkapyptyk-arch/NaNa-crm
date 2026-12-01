@@ -293,6 +293,11 @@ h3{font-size:16px}
 .st-top .brand img{height:30px}
 .st-top .brand b{font-size:17px;letter-spacing:.01em;color:var(--yel)}
 .st-top .ttl{flex:1;min-width:0;font-weight:700;font-size:16px;color:var(--yel)}
+.ttl-date{position:relative;display:inline-flex;align-items:center;gap:5px;max-width:100%;cursor:pointer;padding:6px 10px;margin-left:-10px;border-radius:12px;font-size:18px;font-weight:800}
+.ttl-date span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl-date svg{flex:none}
+.ttl-date:hover{background:rgba(255,255,255,.06)}
+.ttl-date input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;border:0}
 .st-top .btn{background:transparent;border-color:rgba(255,255,255,.25);color:#fff}
 .st-top .btn:hover{border-color:var(--yel);color:var(--yel);background:rgba(255,255,255,.06)}
 .st-top .me{display:flex;align-items:center;gap:8px;cursor:pointer;padding:3px 10px 3px 3px;border-radius:999px;border:1.5px solid rgba(255,255,255,.22)}
@@ -542,7 +547,9 @@ body.cal-full{overflow:hidden}
 /* календар на телефоні */
 @media (max-width:599px){
   .cal-bar{gap:4px;flex-wrap:nowrap}
-  .cal-bar .cal-day{min-width:0;flex:1 1 auto;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .cal-bar .cal-day{display:none}
+  .ttl-date{font-size:17px;padding:6px 8px;margin-left:-8px}
+  .cal-bar .grow{flex:1 1 auto!important}
   .cal-bar .cal-day::first-letter{text-transform:uppercase}
   .cal-bar .cb-t{display:none}
   .cal-bar #c-prev,.cal-bar #c-next,.cal-bar #c-mode,.cal-bar #c-block{width:38px;min-width:38px;padding:0;justify-content:center;flex:none}

@@ -298,6 +298,15 @@ const Staff = (() => {
     $('#c-prev').onclick = () => nav(addDays(S.day, -1)); $('#c-next').onclick = () => nav(addDays(S.day, 1));
     const t = $('#c-today'); if (t) t.onclick = () => nav(today());
     $('#c-date').onchange = (e) => e.target.value && nav(e.target.value);
+    // дата в шапці (як в EasyWeek): «Сьогодні, 1 грудня ⌄» — натиск відкриває календар для вибору дня
+    const ttl = $('#st-ttl');
+    if (ttl) {
+      const lbl = S.day === today() ? (innerWidth < 600 ? '' : 'Сьогодні, ') + fmtDay(S.day, { day: 'numeric', month: 'long' })
+        : fmtDay(S.day, { weekday: 'short', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase());
+      ttl.innerHTML = `<label class="ttl-date" title="Обрати дату в календарі"><span>${esc(lbl)}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        <input type="date" id="c-date2" value="${S.day}" aria-label="Обрати дату"></label>`;
+      $('#c-date2').onchange = (e) => e.target.value && nav(e.target.value);
+    }
     $('#c-mode').onclick = () => { S.calMode = S.calMode === 'grid' ? 'list' : 'grid'; ls.set('calMode', S.calMode); if (S.calMode !== 'grid') calFull(body, false, true); pCal(main, S.day); };
     $('#c-new').onclick = () => newAppt({ mid: S.calSel !== 'all' ? S.calSel : isBoss() ? null : S.me.id, day: S.day });
     $('#c-block').onclick = () => blockSheet({ mid: S.calSel !== 'all' ? S.calSel : isBoss() ? null : S.me.id, day: S.day });
