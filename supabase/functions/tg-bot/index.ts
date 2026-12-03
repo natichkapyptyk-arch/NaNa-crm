@@ -390,8 +390,11 @@ async function notify(id: string) {
     }
   }
   const icon: Record<string, string> = { new: '🆕', cancel: '❌', move: '🔁', confirm: '✅' };
-  let t = `${icon[n.kind] ?? '🔔'} <b>${esc(n.title)}</b>`;
+  // заголовок у базі: «Новий запис — Наталія» (хто зробив). У Telegram: у заголовку — клієнтка, а хто записав — окремим рядком унизу
+  const raw = String(n.title ?? ''), tm = raw.match(/^(.*\S)\s+—\s+([^—]+)$/);
+  const head = tm ? tm[1] : raw, actor = tm ? tm[2].trim() : '';
   const a: any = list[0];
+  let t = `${icon[n.kind] ?? '🔔'} <b>${esc(head)}${a?.clients?.name ? ' — ' + esc(a.clients.name) : ''}</b>`;
   if (a) {
     const c: any = a.clients, v: any = a.visits;
     // нова клієнтка: картку створено щойно (≤ 24 год до сповіщення) і інших записів, крім цих, у неї немає
@@ -413,10 +416,15 @@ async function notify(id: string) {
       t += `\n💰 Разом: ${money(list.reduce((sum: number, x: any) => sum + +x.price, 0))}`;
     }
     const ig = igNick(c?.instagram);
-    t += `\n🙋 ${esc(c?.name)}, ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'})`
+    t += `\n📞 ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'})`
       + (ig ? `\n📸 <a href="https://instagram.com/${encodeURIComponent(ig)}">instagram.com/${esc(ig)}</a>` : '');
     if (v?.comment) t += `\n💬 ${esc(v.comment)}`;
     if (n.kind === 'cancel' && a.cancel_reason) t += `\nПричина: ${esc(a.cancel_reason)}`;
+    // хто зробив — останнім рядком
+    const verb: Record<string, string> = { new: 'Записала', cancel: 'Скасувала', move: 'Перенесла' };
+    if (actor) t += `\n✍️ ${verb[n.kind] ?? 'Змінила'}: ${esc(actor)}`;
+    else if (n.kind === 'new' && v?.source === 'online') t += `\n🌐 Записалась онлайн сама`;
+    else if (n.kind === 'cancel' && a.cancelled_by === 'client') t += `\n🙋 Скасувала сама клієнтка`;
   }
   const r = await send(s.tg_chat_id, t, [[{ text: 'Відкрити в програмі', url: site(st) + '#/staff/cal/' + (n.day ?? '') }]]);
   return { ok: r.ok };
