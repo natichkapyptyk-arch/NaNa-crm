@@ -850,6 +850,9 @@ const Staff = (() => {
       <div class="two"><div><label class="lb" for="na-u">Тривалість, хв</label><input class="inp" id="na-u" type="number" min="5" step="5"></div><div><label class="lb" for="na-p">Ціна, ₴</label><input class="inp" id="na-p" type="number" min="0" step="10"></div></div>
       <label class="lb ${visit ? 'hide' : ''}" for="na-d">Дата <span class="req">*</span></label><input class="inp ${visit ? 'hide' : ''}" id="na-d" type="date" value="${day}">
       <label class="lb">Час <span class="req">*</span></label><div id="na-t"><div class="hint">Спершу оберіть майстра й послугу</div></div>
+      ${visit ? '' : `<div id="na-x"></div>
+      <button type="button" class="btn sm mt" id="na-more" title="Додати до цього візиту ще одну послугу — до будь-якої майстрині, одразу після попередньої">${IC.plus} Додати ще послугу</button>
+      <div class="hint na-sum" id="na-sum"></div>`}
       <label class="lb" for="na-n">Нотатка</label><input class="inp" id="na-n" placeholder="Видно лише персоналу">`,
       foot: `<button class="btn" data-x2 title="Закрити без збереження">Скасувати</button><button class="btn pri" id="na-ok" title="Створити запис (Ctrl/⌘+Enter)">Записати</button>` });
     const el = s.el;
@@ -904,12 +907,75 @@ const Staff = (() => {
     const drawTime = () => {
       if (visit) { $('#na-t', el).innerHTML = `<div class="hint" style="margin:0">Одразу після попередньої послуги, без перерви: <b>${toHM(st.min)}${st.dur ? '–' + toHM(st.min + st.dur) : ''}</b></div>`; return; }
       if (!st.mid || !st.dur) { $('#na-t', el).innerHTML = '<div class="hint">Спершу оберіть майстра й послугу</div>'; return; }
-      timePicker($('#na-t', el), { mid: st.mid, dur: st.dur, day: st.day, min: st.min, onPick: (m) => (st.min = m) }); };
+      timePicker($('#na-t', el), { mid: st.mid, dur: st.dur, day: st.day, min: st.min, onPick: (m) => { st.min = m; chainFrom(0); } }); };
     msel.onchange = () => { st.mid = msel.value || null; fillSvc(); };
     ssel.onchange = pickSvc;
-    $('#na-u', el).onchange = (e) => { st.dur = Math.max(5, +e.target.value || 0) || null; drawTime(); };
-    $('#na-p', el).onchange = (e) => (st.price = e.target.value === '' ? null : +e.target.value);
-    $('#na-d', el).onchange = (e) => { if (e.target.value) { st.day = e.target.value; drawTime(); } };
+    $('#na-u', el).onchange = (e) => { st.dur = Math.max(5, +e.target.value || 0) || null; drawTime(); chainFrom(0); };
+    $('#na-p', el).onchange = (e) => { st.price = e.target.value === '' ? null : +e.target.value; xSum(); };
+    $('#na-d', el).onchange = (e) => { if (e.target.value) { st.day = e.target.value; drawTime(); xs.forEach((x) => x.drawT()); } };
+    // ще послуги в цьому ж візиті (як в EasyWeek): кожна — до своєї майстрині, час — одразу після попередньої (можна змінити)
+    const xs = [];   // { mid, sid, dur, price, min, auto, el, drawT }; auto — час іде слідом за попередньою послугою
+    const prevEnd = (i) => { const p = i === 0 ? st : xs[i - 1]; return p && p.min != null && p.dur ? p.min + p.dur : null; };
+    function xSum() {
+      const box = $('#na-sum', el); if (!box) return;
+      if (!xs.length) { box.innerHTML = ''; return; }
+      const all = [st, ...xs], ok = all.every((x) => x.min != null && x.dur), tot = all.reduce((a, x) => a + (+x.price || 0), 0);
+      const t0 = ok ? Math.min(...all.map((x) => x.min)) : 0, t1 = ok ? Math.max(...all.map((x) => x.min + x.dur)) : 0;
+      box.innerHTML = `Разом: <b>${all.length} ${plural(all.length, 'послуга', 'послуги', 'послуг')}</b> · <b>${money(tot)}</b>${ok ? ` · ${toHM(t0)}–${toHM(t1)} (${durTxt(t1 - t0)})` : ''}`;
+    }
+    function chainFrom(k) {   // попередня послуга змінилась — наступна «слідом» переїжджає за нею
+      const x = xs[k];
+      if (x && x.auto) x.drawT(); else xSum();
+    }
+    const xRow = (x) => {
+      const r = x.el, i = () => xs.indexOf(x);
+      r.innerHTML = `<div class="na-x-h"><b>Послуга ${i() + 2}</b><button type="button" class="btn ghost ico sm" data-rm title="Прибрати цю послугу з запису">${IC.x}</button></div>
+        <label class="lb">Майстер <span class="req">*</span></label><select class="inp" data-m title="До якої майстрині ця послуга"><option value="">— оберіть майстра —</option>${ms.map((m) => `<option value="${m.id}" ${m.id === x.mid ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('')}</select>
+        <label class="lb">Послуга <span class="req">*</span></label><select class="inp" data-s></select>
+        <div class="two"><div><label class="lb">Тривалість, хв</label><input class="inp" data-u type="number" min="5" step="5"></div><div><label class="lb">Ціна, ₴</label><input class="inp" data-p type="number" min="0" step="10"></div></div>
+        <label class="lb">Час <span class="req">*</span></label><div data-t></div>`;
+      const m = $('[data-m]', r), sv = $('[data-s]', r), u = $('[data-u]', r), p = $('[data-p]', r), tb = $('[data-t]', r);
+      niceSelect(m); niceSelect(sv);
+      x.drawT = () => {
+        if (x.auto) x.min = prevEnd(i());
+        if (!x.mid || !x.dur) { tb.innerHTML = '<div class="hint">Спершу оберіть майстра й послугу</div>'; chainFrom(i() + 1); return; }
+        const pe = prevEnd(i());
+        timePicker(tb, { mid: x.mid, dur: x.dur, day: st.day, min: x.min, onPick: (v) => { if (v !== x.min) x.auto = v != null && v === prevEnd(i()); x.min = v; chainFrom(i() + 1); } })
+          .then(() => { if (pe != null) tb.insertAdjacentHTML('afterbegin', `<div class="hint" style="margin:0 0 6px">Одразу після попередньої послуги — <b>${toHM(pe)}</b>${x.auto ? ' ✓' : ''}</div>`); if (x.min == null) chainFrom(i() + 1); });
+      };
+      const pick = () => {
+        x.sid = sv.value || null;
+        const own = x.mid && x.sid ? S.ms.find((y) => y.staff_id === x.mid && y.service_id === x.sid) : null, s0 = svcById(x.sid);
+        x.dur = own?.dur || s0?.dur || null; x.price = own?.price ?? s0?.price ?? null;
+        u.value = x.dur || ''; p.value = x.price != null ? +x.price : '';
+        x.drawT();
+      };
+      const fill = () => {
+        const own = x.mid ? msOf(x.mid) : [];
+        sv.innerHTML = !x.mid ? `<option value="">— спершу оберіть майстра —</option>`
+          : !own.length ? `<option value="">— у майстра немає послуг (додайте в «Послуги») —</option>`
+          : `<option value="">— оберіть послугу —</option>` + own.map((y) => `<option value="${y.service_id}">${esc(y.svc.name)} — ${durTxt(y.dur)} · ${money(y.price)}</option>`).join('');
+        if (x.sid && [...sv.options].some((o) => o.value === x.sid)) sv.value = x.sid; else x.sid = null;
+        pick();
+      };
+      m.onchange = () => { x.mid = m.value || null; fill(); };
+      sv.onchange = pick;
+      u.onchange = (e) => { x.dur = Math.max(5, +e.target.value || 0) || null; x.drawT(); };
+      p.onchange = (e) => { x.price = e.target.value === '' ? null : +e.target.value; xSum(); };
+      $('[data-rm]', r).onclick = () => {
+        const k = i(); xs.splice(k, 1); r.remove();
+        $$('.na-x-h b', el).forEach((b, j) => (b.textContent = 'Послуга ' + (j + 2)));
+        chainFrom(k);
+      };
+      fill();
+    };
+    $('#na-more', el)?.addEventListener('click', () => {
+      const last = xs.length ? xs[xs.length - 1] : st;
+      const x = { mid: last.mid, sid: null, dur: null, price: null, min: null, auto: true, el: document.createElement('div') };
+      x.el.className = 'na-x';
+      xs.push(x); $('#na-x', el).append(x.el); xRow(x);
+      x.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
     if (!isBoss() && !st.mid && S.me.is_bookable) { st.mid = S.me.id; msel.value = S.me.id; }   // за замовчуванням — до себе, але можна обрати будь-кого
     fillSvc();
     $('[data-x2]', el).onclick = s.close;
@@ -921,11 +987,32 @@ const Staff = (() => {
         $('#na-cn', el)?.classList.toggle('err', f0.length < 2);
         if (f0.length < 2 || !phone) bad.push('клієнта (імʼя і телефон)'); }
       if (!st.mid) bad.push('майстра'); if (!st.sid) bad.push('послугу'); if (st.min == null) bad.push('час');
-      if (bad.length) return toast('Оберіть ' + bad.join(', '), 'bad');
-      const r = await withForce((force) => sb.rpc('staff_book', { p_client: cl?.id || null, p_name: name, p_phone: phone, p_contact: st.contact, p_staff: st.mid, p_service: st.sid,
-        p_start: kDate(st.day, st.min).toISOString(), p_dur: st.dur, p_price: st.price, p_note: $('#na-n', el).value, p_force: force, p_visit: visit }));
-      if (r.cancelled) return; if (r.error) return toast(errMsg(r.error), 'bad', 5000);
-      s.close(); toast(visit ? 'Послугу додано до візиту' : 'Запис створено'); S.clientsCache = null;
+      xs.forEach((x, j) => { const miss = [!x.mid && 'майстра', !x.sid && 'послугу', x.min == null && 'час'].filter(Boolean); if (miss.length) bad.push(`для послуги ${j + 2} — ${miss.join(', ')}`); });
+      if (bad.length) return toast('Оберіть ' + bad.join('; '), 'bad', 5000);
+      const items = [st, ...xs];
+      // одна майстриня не може робити дві послуги одночасно
+      for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) {
+        const A = items[a], B = items[b];
+        if (A.mid === B.mid && A.min < B.min + B.dur && B.min < A.min + A.dur) return toast(`У ${byId(A.mid)?.first_name || 'майстрині'} послуги ${a + 1} і ${b + 1} накладаються за часом`, 'bad', 5000);
+      }
+      // перша послуга створює візит (і клієнта, якщо новий), решта — додаються в той самий візит
+      let first = null, saved = 0, fail = null;
+      for (const [j, x] of items.entries()) {
+        const r = await withForce((force) => sb.rpc('staff_book', { p_client: j ? first.client_id : cl?.id || null, p_name: j ? null : name, p_phone: j ? null : phone, p_contact: st.contact,
+          p_staff: x.mid, p_service: x.sid, p_start: kDate(st.day, x.min).toISOString(), p_dur: x.dur, p_price: x.price,
+          p_note: j ? null : $('#na-n', el).value, p_force: force, p_visit: j ? first.visit_id : visit }));
+        if (!j) {
+          if (r.cancelled) return; if (r.error) return toast(errMsg(r.error), 'bad', 5000);
+          const { data: a0 } = await sb.from('appointments').select('id, visit_id, client_id').eq('id', r.data).maybeSingle();
+          first = a0 || { id: r.data };
+          if (items.length > 1 && !first.visit_id) { fail = { j, msg: 'не вдалося знайти щойно створений запис' }; break; }
+        } else if (r.cancelled || r.error) { fail = { j, msg: r.cancelled ? 'не записано (скасовано)' : errMsg(r.error) }; break; }
+        saved++;
+      }
+      s.close(); S.clientsCache = null;
+      if (fail) toast(`Записано ${saved} з ${items.length}. ${svcById(items[fail.j].sid)?.name || 'Послуга ' + (fail.j + 1)}: ${fail.msg}. Додайте її через «Додати послугу» в картці запису.`, 'bad', 9000);
+      else toast(visit ? 'Послугу додано до візиту' : items.length > 1 ? `Записано ${items.length} ${plural(items.length, 'послугу', 'послуги', 'послуг')}` : 'Запис створено');
+      const r = { data: first?.id };
       if (location.hash.startsWith('#/staff/cal')) go('#/staff/cal/' + st.day); else go('#/staff/cal/' + st.day);
       if (!visit && r.data && S.settings.tg_bot) {
         const { data: ap } = await sb.from('appointments').select('id, clients(id,name,phone,contact,instagram,tg_chat_id)').eq('id', r.data).maybeSingle();

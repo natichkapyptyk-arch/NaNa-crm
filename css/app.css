@@ -774,3 +774,9 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointe
 .w-it:hover img{transform:scale(1.04)}
 .want-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;border-radius:12px;border:1.5px solid var(--kpib);font-weight:700}
 .want-bar .chip{margin:0}
+/* вікно «Новий запис»: додаткові послуги того ж візиту */
+.na-x{margin-top:14px;padding:12px 12px 14px;border:1px solid var(--line2);border-radius:14px}
+.na-x-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:2px}
+.na-x .lb:first-of-type{margin-top:4px}
+.na-sum:empty{display:none}
+.na-sum{margin-top:10px;font-size:13.5px}
