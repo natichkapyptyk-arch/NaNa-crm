@@ -265,7 +265,7 @@ h3{font-size:16px}
 .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
 .slot{min-height:42px;border-radius:11px;border:1.5px solid var(--line2);background:var(--card);font-weight:800;cursor:pointer;transition:all .12s}
 .slot:hover{border-color:var(--gr);background:var(--yels);transform:translateY(-1px)}
-.slot.on{background:var(--yel);border-color:var(--yel2)}
+.slot.on,.slot.on:hover{background:var(--yel);border-color:var(--yel2);color:#1E1E1C}   /* на жовтому — чорні цифри (у темній темі білі не читались) */
 
 .cart-item{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1.5px dashed var(--line)}
 .cart-item:last-child{border-bottom:0}
