@@ -780,3 +780,9 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointe
 .na-x .lb:first-of-type{margin-top:4px}
 .na-sum:empty{display:none}
 .na-sum{margin-top:10px;font-size:13.5px}
+/* дата в рядку календаря: натиск — випадає календар */
+@media (min-width:600px){.cal-bar .cal-day{display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:6px 10px}}
+.cal-fday{display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:12px;padding:6px 10px}
+.cal-bar .cal-day:hover,.cal-fday:hover{background:rgba(255,255,255,.06)}
+.cal-day .cd-chev{flex:none;opacity:.7}
+.cal-fday{position:relative;cursor:pointer;min-width:0;font-size:15px}

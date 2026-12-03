@@ -11,6 +11,8 @@ const Staff = (() => {
   const masters = () => S.staff.filter((s) => s.is_active && s.is_bookable);
   const byId = (id) => S.staff.find((s) => s.id === id);
   const svcById = (id) => S.services.find((s) => s.id === id);
+  // прихований вибір дати під текстом: на компʼютері календар відкривається натиском на сам текст, а не лише на значок
+  const datePop = (inp) => inp && inp.addEventListener('click', () => { try { inp.showPicker(); } catch (_) { /* старий браузер — звичайна поведінка */ } });
   const msOf = (mid) => S.ms.filter((x) => x.staff_id === mid && x.is_active).map((x) => ({ ...x, svc: svcById(x.service_id) })).filter((x) => x.svc && x.svc.is_active)
     .sort((a, b) => a.svc.sort - b.svc.sort || a.svc.name.localeCompare(b.svc.name));
   const payPct = (id) => +(S.pay.find((p) => p.staff_id === id)?.commission_pct ?? 0);
@@ -280,7 +282,7 @@ const Staff = (() => {
         <label class="cal-day" title="Обрати дату в календарі" style="cursor:pointer;position:relative">${esc(innerWidth < 600
           ? (S.day === today() ? 'Сьогодні, ' + fmtDay(S.day, { day: 'numeric', month: 'short' }) : fmtDay(S.day, { weekday: 'short', day: 'numeric', month: 'short' }))
           : (relDay(S.day) === fmtDay(S.day, { weekday: 'short', day: 'numeric', month: 'short' }) ? fmtDay(S.day, { weekday: 'long', day: 'numeric', month: 'long' }) : relDay(S.day) + ', ' + fmtDay(S.day, { day: 'numeric', month: 'long' })))}
-          <input type="date" id="c-date" value="${S.day}" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
+          <svg class="cd-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><input type="date" id="c-date" value="${S.day}" aria-label="Обрати дату" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>
         <button class="btn ico" id="c-next" title="Наступний день">${IC.fwd}</button>
         ${S.day !== today() ? '<button class="btn sm" id="c-today" title="Повернутись до сьогодні">Сьогодні</button>' : ''}
         <div class="grow"></div>
@@ -301,7 +303,7 @@ const Staff = (() => {
     const nav = (d) => go('#/staff/cal/' + d);
     $('#c-prev').onclick = () => nav(addDays(S.day, -1)); $('#c-next').onclick = () => nav(addDays(S.day, 1));
     const t = $('#c-today'); if (t) t.onclick = () => nav(today());
-    $('#c-date').onchange = (e) => e.target.value && nav(e.target.value);
+    $('#c-date').onchange = (e) => e.target.value && nav(e.target.value); datePop($('#c-date'));
     // дата в шапці (як в EasyWeek): «Сьогодні, 1 грудня ⌄» — натиск відкриває календар для вибору дня
     const ttl = $('#st-ttl');
     if (ttl) {
@@ -309,7 +311,7 @@ const Staff = (() => {
         : fmtDay(S.day, { weekday: 'short', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase());
       ttl.innerHTML = `<label class="ttl-date" title="Обрати дату в календарі"><span>${esc(lbl)}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
         <input type="date" id="c-date2" value="${S.day}" aria-label="Обрати дату"></label>`;
-      $('#c-date2').onchange = (e) => e.target.value && nav(e.target.value);
+      $('#c-date2').onchange = (e) => e.target.value && nav(e.target.value); datePop($('#c-date2'));
     }
     // смужка днів (як в EasyWeek): обраний день — посередині
     const cds = $('#c-days');
@@ -499,10 +501,11 @@ const Staff = (() => {
     $('.cal-fbar', body)?.remove();
     if (on) {
       const lbl = relDay(S.day) === fmtDay(S.day, { weekday: 'short', day: 'numeric', month: 'short' }) ? fmtDay(S.day, { weekday: 'long', day: 'numeric', month: 'long' }) : relDay(S.day) + ', ' + fmtDay(S.day, { day: 'numeric', month: 'long' });
-      wrap.insertAdjacentHTML('beforebegin', `<div class="cal-fbar"><button class="btn ico sm" data-fd="-1" title="Попередній день">${IC.back}</button><b class="ell">${esc(lbl)}</b><button class="btn ico sm" data-fd="1" title="Наступний день">${IC.fwd}</button>
+      wrap.insertAdjacentHTML('beforebegin', `<div class="cal-fbar"><button class="btn ico sm" data-fd="-1" title="Попередній день">${IC.back}</button><label class="cal-day cal-fday" title="Обрати дату в календарі"><span class="ell">${esc(lbl)}</span><svg class="cd-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><input type="date" id="cf-date" value="${S.day}" aria-label="Обрати дату" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label><button class="btn ico sm" data-fd="1" title="Наступний день">${IC.fwd}</button>
         ${S.day !== today() ? '<button class="btn sm" data-fd="0" title="Повернутись до сьогодні">Сьогодні</button>' : ''}<div class="grow"></div>
         <button class="btn sm pri" id="cf-new" title="Створити новий запис">${IC.plus}<span class="cf-t"> Запис</span></button><button class="btn ico sm" id="cf-x" title="Вийти з повноекранного режиму (Esc)">${IC.x}</button></div>`);
       $$('[data-fd]', body).forEach((b) => (b.onclick = () => go('#/staff/cal/' + (+b.dataset.fd ? addDays(S.day, +b.dataset.fd) : today()))));
+      const cfd = $('#cf-date', body); cfd.onchange = (e) => e.target.value && go('#/staff/cal/' + e.target.value); datePop(cfd);
       $('#cf-new', body).onclick = () => $('#c-new')?.click();
       $('#cf-x', body).onclick = () => calFull(body, false, true);
     } else if (user && document.fullscreenElement) document.exitFullscreen().catch(() => {});
