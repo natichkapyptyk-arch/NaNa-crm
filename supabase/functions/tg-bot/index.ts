@@ -367,7 +367,7 @@ async function notify(id: string) {
   const { data: s } = await db.from('staff').select('tg_chat_id, notify, is_active').eq('id', n.staff_id).single();
   if (!s?.tg_chat_id || !s.is_active || s.notify?.tg === false) return { skip: 'no telegram' };
   const st = await settings();
-  const SEL = 'id, client_id, starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram), visits(source, comment)';
+  const SEL = 'id, client_id, starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram, created_at), visits(source, comment)';
   const { data: a0 } = await db.from('appointments').select(SEL).eq('id', n.appointment_id).maybeSingle();
   // кілька записів однієї клієнтки, зроблених разом (напр. до двох майстрів) — одне повідомлення:
   // надсилає найперше сповіщення групи, решта мовчать
@@ -394,6 +394,14 @@ async function notify(id: string) {
   const a: any = list[0];
   if (a) {
     const c: any = a.clients, v: any = a.visits;
+    // нова клієнтка: картку створено щойно (≤ 24 год до сповіщення) і інших записів, крім цих, у неї немає
+    // (імпортовані з EasyWeek і давні клієнтки без записів не позначаються — їхні картки старші)
+    if (n.kind === 'new' && a.client_id && c?.created_at
+        && new Date(n.created_at).getTime() - new Date(c.created_at).getTime() <= 24 * 3600e3) {
+      const { count } = await db.from('appointments').select('id', { count: 'exact', head: true })
+        .eq('client_id', a.client_id).not('id', 'in', `(${list.map((x: any) => x.id).join(',')})`);
+      if (!count) t += `\n🆕 <b>Нова клієнтка</b> — раніше в салоні не була`;
+    }
     if (list.length === 1) {
       t += `\n💅 ${esc(a.services?.name)} — ${money(a.price)}`;
       t += `\n📅 ${day(a.starts_at)}, ${hm(a.starts_at)}–${hm(a.ends_at)}`;
