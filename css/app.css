@@ -367,9 +367,6 @@ a.cal-head.lnk{color:inherit;text-decoration:none;cursor:pointer;transition:back
 .pay-sum{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 14px;margin-bottom:12px;border:1.5px solid var(--line);border-radius:var(--r3);background:var(--sage2);font-size:14px}
 .pay-sum span{display:inline-flex;align-items:center;gap:6px} .pay-sum .ps-m{font-weight:700;color:var(--ink2)} .pay-sum .ps-tot{margin-left:auto}
 .pv-tot{display:flex;justify-content:space-between;align-items:center;padding:8px 4px 2px;font-size:16px} .pv-tot b{font-size:22px}
-.cal-now{position:absolute;left:0;right:0;height:0;border-top:2px solid var(--nowc);z-index:6;pointer-events:none}
-.cal-now:before{content:'';position:absolute;left:-1px;top:-6px;width:10px;height:10px;border-radius:50%;background:var(--nowc)}
-.cal-now span{position:absolute;left:12px;top:-10px;font-size:11px;font-weight:800;line-height:16px;padding:1px 7px;border-radius:999px;background:var(--nowc);color:var(--nowt)}
 .cal-list .ap-row{display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--line);border-left:5px solid var(--yel2);border-radius:var(--r2);background:var(--card);margin-bottom:8px;cursor:pointer;transition:all .12s}
 .cal-list .ap-row:hover{border-color:var(--gr);box-shadow:var(--sh)}
 .cal-list .ap-row.done{border-left-color:var(--ok)} .cal-list .ap-row.noshow{border-left-color:var(--mut2);opacity:.75} .cal-list .ap-row.cancel{border-left-color:var(--badb2);opacity:.6}
