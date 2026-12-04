@@ -635,21 +635,23 @@ const Staff = (() => {
   }
   // «Завершити й оплатити»: якщо у візиті кілька незавершених послуг — закриваємо всі разом (кожна — своя оплата)
   // знижка при оплаті: готові відсотки або свій, і обовʼязковий коментар «за що»
-  const DISC = [5, 10, 15, 20];
+  const DISC = [5, 10, 15, 20], FREE = 100;   // FREE — «Безкоштовно» (знижка 100%), теж з обовʼязковим коментарем
+  const isPreset = (p) => DISC.includes(p) || p === FREE;
   const discHtml = (p0 = 0, n0 = '') => `<label class="lb">Знижка</label>
-      <div class="disc"><div class="chips">${[0, ...DISC].map((p) => `<button class="chip ${p === p0 || (!p && !p0) ? 'on' : ''}" data-dp="${p}" title="${p ? 'Знижка ' + p + '%' : 'Без знижки'}">${p ? '−' + p + '%' : 'Без знижки'}</button>`).join('')}</div>
-        <label class="disc-own" title="Свій відсоток знижки"><input class="inp" id="d-pct" type="number" inputmode="decimal" min="0" max="100" step="1" placeholder="свій" value="${p0 && !DISC.includes(p0) ? p0 : ''}"><span>%</span></label></div>
-      <div id="d-nw" class="${p0 ? '' : 'hide'}"><input class="inp mt" id="d-note" maxlength="200" placeholder="За що знижка? (обовʼязково)" value="${esc(n0)}"></div>
+      <div class="disc"><div class="chips">${[0, ...DISC, FREE].map((p) => `<button class="chip ${p === p0 || (!p && !p0) ? 'on' : ''}" data-dp="${p}" title="${p === FREE ? 'Безкоштовно — сума 0 ₴, обовʼязково напишіть чому' : p ? 'Знижка ' + p + '%' : 'Без знижки'}">${p === FREE ? '🎁 Безкоштовно' : p ? '−' + p + '%' : 'Без знижки'}</button>`).join('')}</div>
+        <label class="disc-own" title="Свій відсоток знижки"><input class="inp" id="d-pct" type="number" inputmode="decimal" min="0" max="100" step="1" placeholder="свій" value="${p0 && !isPreset(p0) ? p0 : ''}"><span>%</span></label></div>
+      <div id="d-nw" class="${p0 ? '' : 'hide'}"><input class="inp mt" id="d-note" maxlength="200" placeholder="${p0 === FREE ? 'Чому безкоштовно? (обовʼязково)' : 'За що знижка? (обовʼязково)'}" value="${esc(n0)}"></div>
       <div class="hint" id="d-h"></div>`;
   function discWire(s, onPct) {   // повертає { pct(), note(), set(p, note) }
     let pct = 0; const own = $('#d-pct', s.el), nw = $('#d-nw', s.el), note = $('#d-note', s.el);
-    const mark = () => { $$('[data-dp]', s.el).forEach((b) => b.classList.toggle('on', +b.dataset.dp === pct || (!pct && b.dataset.dp === '0'))); nw.classList.toggle('hide', !pct); };
-    const set = (p, n) => { pct = Math.max(0, Math.min(100, Math.round((+p || 0) * 100) / 100)); own.value = pct && !DISC.includes(pct) ? pct : ''; if (n != null) { note.value = n; note.classList.remove('err'); } mark(); onPct(pct); if (pct && !note.value.trim()) note.focus(); };
+    const mark = () => { $$('[data-dp]', s.el).forEach((b) => b.classList.toggle('on', +b.dataset.dp === pct || (!pct && b.dataset.dp === '0'))); nw.classList.toggle('hide', !pct);
+      note.placeholder = pct === FREE ? 'Чому безкоштовно? (обовʼязково)' : 'За що знижка? (обовʼязково)'; };
+    const set = (p, n) => { pct = Math.max(0, Math.min(100, Math.round((+p || 0) * 100) / 100)); own.value = pct && !isPreset(pct) ? pct : ''; if (n != null) { note.value = n; note.classList.remove('err'); } mark(); onPct(pct); if (pct && !note.value.trim()) note.focus(); };
     $$('[data-dp]', s.el).forEach((b) => (b.onclick = () => set(+b.dataset.dp)));
     own.oninput = () => { pct = Math.max(0, Math.min(100, +own.value || 0)); mark(); onPct(pct); };
     note.oninput = () => note.classList.remove('err');
     pct = +own.value || +($('[data-dp].on', s.el)?.dataset.dp || 0); mark();
-    return { pct: () => pct, note: () => note.value.trim(), set, bad: () => { note.classList.add('err'); note.focus(); } };
+    return { pct: () => pct, note: () => note.value.trim(), set, bad: () => { note.classList.add('err'); note.focus(); toast(pct === FREE ? 'Напишіть, чому безкоштовно' : 'Напишіть, за що знижка', 'bad'); } };
   }
   const saveDisc = async (ids, pct, note) => {   // після оплати; до оновлення бази 20 — тихо пропускаємо
     for (const id of ids) { const { error } = await sb.rpc('payment_discount', { p_appt: id, p_pct: pct, p_note: note || null });
@@ -698,12 +700,12 @@ const Staff = (() => {
     $('[data-x2]', s.el).onclick = s.close;
     const dsc = discWire(s, (p) => { items.forEach((x) => { $(`[data-pa="${x.id}"]`, s.el).value = Math.round((+x.price || 0) * (100 - p) / 100); }); pUsed = !!pp && p === pp;
       const full = sel().reduce((t, r) => t + (+r.x.price || 0), 0), now = sel().reduce((t, r) => t + (+r.v || 0), 0);
-      $('#d-h', s.el).textContent = p ? `Ціна ${money(full)} − ${p}% = ${money(now)} (знижка ${money(full - now)}) — на всі позначені послуги` : ''; upd(); });
+      $('#d-h', s.el).textContent = p === FREE ? `🎁 Безкоштовно: до оплати 0 ₴ (ціна ${money(full)}). Напишіть вище, чому.` : p ? `Ціна ${money(full)} − ${p}% = ${money(now)} (знижка ${money(full - now)}) — на всі позначені послуги` : ''; upd(); });
     const pb = $('#p-promo', s.el); if (pb) pb.onclick = () => dsc.set(pp, 'Знижка із запрошення в Telegram-боті');
     s.el.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') $('#p-ok', s.el).click(); });
     $('#p-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       const l = sel(); if (!l.length) return toast('Позначте хоча б одну послугу', 'bad');
-      if (dsc.pct() && !dsc.note()) { dsc.bad(); return toast('Напишіть, за що знижка', 'bad'); }
+      if (dsc.pct() && !dsc.note()) return dsc.bad();
       const bad = l.filter((r) => r.v === '' || !(+r.v >= 0)); if (bad.length) { bad.forEach((r) => $(`[data-pa="${r.x.id}"]`, s.el).classList.add('err')); return toast('Перевірте суми', 'bad'); }
       let ok = 0, sum = 0;
       for (const r of l) { const { error } = await sb.rpc('appt_status', { p_appt: r.x.id, p_status: 'done', p_amount: +r.v, p_method: method });
@@ -728,7 +730,7 @@ const Staff = (() => {
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="p-ok" title="Зберегти оплату й завершити запис (Ctrl/⌘+Enter)">✓ Зберегти</button>` });
     const am = $('#p-am', s.el);
     const dsc = discWire(s, (p) => { am.value = Math.round((+a.price || 0) * (100 - p) / 100); pUsed = !!pp && p === pp;
-      $('#d-h', s.el).textContent = p ? `Ціна ${money(a.price)} − ${p}% = ${money(+am.value)} (знижка ${money((+a.price || 0) - +am.value)})` : ''; upd(); });
+      $('#d-h', s.el).textContent = p === FREE ? `🎁 Безкоштовно: до оплати 0 ₴ (ціна ${money(a.price)}). Напишіть вище, чому.` : p ? `Ціна ${money(a.price)} − ${p}% = ${money(+am.value)} (знижка ${money((+a.price || 0) - +am.value)})` : ''; upd(); });
     const upd = async () => {
       $('#p-co', s.el).textContent = money(Math.round((+am.value || 0) * payPct(a.staff_id)) / 100);
       const box = $('#p-qr', s.el);
@@ -742,7 +744,7 @@ const Staff = (() => {
     const pb = $('#p-promo', s.el); if (pb) pb.onclick = () => dsc.set(pp, 'Знижка із запрошення в Telegram-боті');
     $('#p-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       const v = +am.value; if (!(v >= 0) || am.value === '') { am.classList.add('err'); return; }
-      if (dsc.pct() && !dsc.note()) { dsc.bad(); return toast('Напишіть, за що знижка', 'bad'); }
+      if (dsc.pct() && !dsc.note()) return dsc.bad();
       const { error } = await sb.rpc('appt_status', { p_appt: a.id, p_status: 'done', p_amount: v, p_method: method });
       if (error) return toast(errMsg(error), 'bad', 5000);
       if (dsc.pct() || +(a.payments?.discount_pct || 0)) await saveDisc([a.id], dsc.pct(), dsc.note());
