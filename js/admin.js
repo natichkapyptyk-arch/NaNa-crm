@@ -657,7 +657,7 @@ const Admin = (() => {
               + '<div class="empty" id="ms-none" hidden>Послуг не знайдено</div>'; })()}
           <div class="hint">Колонки: тривалість (хв) і ціна (₴) саме в цього майстра.</div></div>
         <div class="card"><h3>Сповіщення</h3>
-          <div class="col">${[['new', 'Нові записи'], ['cancel', 'Скасування'], ['move', 'Перенесення'], ['confirm', 'Клієнт підтвердив візит (✅ у боті)'], ['daily', 'Розклад на день зранку (у Telegram)'], ['close', 'Ввечері: «чи закрила записи?» (у Telegram)'], ['open', 'З 22-го: «відкрий графік на наступний місяць» (у Telegram)'], ['report', '1 числа: звіт за місяць з Excel (лише власниця / адмін)'], ['weekly', 'Понеділок: підсумок тижня (лише власниця / адмін)'], ['dsum', 'Ввечері: підсумок дня (лише власниця / адмін)'], ['backup', 'Неділя: резервна копія бази в Excel (лише власниця / адмін)'], ['self', 'Мої власні дії (записала, перенесла, скасувала) — теж у Telegram']].map(([k, n]) => `<label class="sw" ${k === 'report' || k === 'weekly' || k === 'dsum' || k === 'backup' ? `data-boss-nt ${p.role === 'master' ? 'hidden' : ''}` : ''} title="Отримувати сповіщення: ${n.toLowerCase()}"><input type="checkbox" data-nt="${k}" ${(k === 'self' ? nt[k] === true : nt[k] !== false) ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>${n}</span></label>`).join('')}
+          <div class="col">${[['new', 'Нові записи'], ['cancel', 'Скасування'], ['move', 'Перенесення'], ['confirm', 'Клієнт підтвердив візит (✅ у боті)'], ['daily', 'Розклад на день зранку (у Telegram)'], ['close', 'Ввечері: «чи закрила записи?» (у Telegram)'], ['tomorrow', 'Ввечері: записи на завтра (у Telegram)'], ['unclosed', 'Зранку: незакриті записи (у Telegram)'], ['open', 'З 22-го: «відкрий графік на наступний місяць» (у Telegram)'], ['report', '1 числа: звіт за місяць з Excel (лише власниця / адмін)'], ['weekly', 'Понеділок: підсумок тижня (лише власниця / адмін)'], ['dsum', 'Ввечері: підсумок дня (лише власниця / адмін)'], ['backup', 'Неділя: резервна копія бази в Excel (лише власниця / адмін)'], ['self', 'Мої власні дії (записала, перенесла, скасувала) — теж у Telegram']].map(([k, n]) => `<label class="sw" ${k === 'report' || k === 'weekly' || k === 'dsum' || k === 'backup' ? `data-boss-nt ${p.role === 'master' ? 'hidden' : ''}` : ''} title="Отримувати сповіщення: ${n.toLowerCase()}"><input type="checkbox" data-nt="${k}" ${(k === 'self' ? nt[k] === true : nt[k] !== false) ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>${n}</span></label>`).join('')}
           <label class="sw" title="Дублювати сповіщення в Telegram"><input type="checkbox" data-nt="tg" ${nt.tg !== false ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>Надсилати в Telegram</span></label></div>
           <div class="hint">${p.role === 'master' ? 'Майстер отримує сповіщення лише про свої записи, а зранку — розклад лише своїх записів.' : 'Власниця й адмін отримують сповіщення про всі записи, а зранку — розклад усього салону.'}</div>
           ${!isNew && bot ? `<div class="sect"><h3>${IC.tg.replace('<svg', '<svg width="18" height="18"')} Telegram ${p.tg_chat_id ? '<span class="pill done">підключено</span>' : '<span class="pill g">не підключено</span>'}</h3>
@@ -799,7 +799,7 @@ const Admin = (() => {
     const { count: demoN } = await sb.from('appointments').select('id', { count: 'exact', head: true }).eq('demo', true);
     let methods = [...(s.pay_methods || [])];
     // коли бот востаннє надсилав (дати *_sent у settings); ⚠️ — якщо увімкнено, а надсилань давно не було
-    const TGL = { daily: ['daily_sent', 'daily_hour', 2, 'надіслано'], dsum: ['dsum_sent', 'dsum_hour', 2, 'надіслано'], close: ['close_sent', 'close_hour', 2, 'надіслано'], report: ['report_sent', 'report_on', 32, 'автоматично'],
+    const TGL = { daily: ['daily_sent', 'daily_hour', 2, 'надіслано'], dsum: ['dsum_sent', 'dsum_hour', 2, 'надіслано'], tomorrow: ['tomorrow_sent', 'tomorrow_hour', 2, 'надіслано'], unclosed: ['unclosed_sent', 'unclosed_hour', 2, 'надіслано'], close: ['close_sent', 'close_hour', 2, 'надіслано'], report: ['report_sent', 'report_on', 32, 'автоматично'],
       weekly: ['weekly_sent', 'weekly_on', 8, 'автоматично'], backup: ['backup_sent', 'backup_on', 8, 'надіслано'], nudge: ['nudge_sent', 'nudge1_days', 2, 'перевірка'], open: ['open_sent', 'open_day', 0, 'нагадування'] };
     const tgLastTxt = (key, d) => { const [, on, warnD, w] = TGL[key];
       const enabled = key === 'nudge' ? (s.nudge1_days != null || s.nudge2_days != null) : (typeof s[on] === 'boolean' ? s[on] : s[on] != null);
@@ -850,6 +850,14 @@ const Admin = (() => {
           <option value="" ${s.close_hour == null ? 'selected' : ''}>не питати</option>${[17, 18, 19, 20, 21, 22, 23].map((h) => `<option value="${h}" ${+s.close_hour === h && s.close_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
           <div><label class="lb">&nbsp;</label><button class="btn" id="s-cln" title="Надіслати перевірку за сьогодні зараз — тим, у кого сьогодні були записи">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Надіслати зараз</button></div></div>
           <div class="hint">Після кнопки «Так, усе закрила» бот перевіряє, чи всі записи за день «Завершено» або «Не прийшла». Якщо ні — пише, які саме, і просить натиснути «Готово» ще раз.</div></div></details>` : ''}
+        ${'tomorrow_hour' in s ? `<details class="tg-it" data-tg="tomorrow"><summary><div class="grow"><b>Записи на завтра</b>${tgLast('tomorrow')}</div><span class="tg-v" data-tgv></span></summary><div class="tg-b"><div class="two"><div><label class="lb" for="s-tmh">Записи на завтра в Telegram о</label><select class="inp" id="s-tmh" title="Увечері кожній майстрині — її записи на завтра, власниці й адміну — усі записи салону на завтра">
+          <option value="" ${s.tomorrow_hour == null ? 'selected' : ''}>не надсилати</option>${[18, 19, 20, 21, 22, 23].map((h) => `<option value="${h}" ${+s.tomorrow_hour === h && s.tomorrow_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
+          <div><label class="lb">&nbsp;</label><button class="btn" id="s-tmn" title="Надіслати собі в Telegram записи на завтра зараз">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Надіслати зараз</button></div></div>
+          <div class="hint">Майстриня отримує лише свої записи на завтра (з телефонами клієнток), власниця й адмін — усі, по майстринях. Якщо завтра записів немає — нічого не приходить. Вимкнути для когось окремо — перемикач у картці співробітника.</div></div></details>` : ''}
+        ${'unclosed_hour' in s ? `<details class="tg-it" data-tg="unclosed"><summary><div class="grow"><b>Незакриті записи зранку</b>${tgLast('unclosed')}</div><span class="tg-v" data-tgv></span></summary><div class="tg-b"><div class="two"><div><label class="lb" for="s-unh">Нагадування про незакриті записи о</label><select class="inp" id="s-unh" title="Зранку — список записів за минулі дні, які ще не позначені «Завершено» чи «Не прийшла»">
+          <option value="" ${s.unclosed_hour == null ? 'selected' : ''}>не надсилати</option>${[7, 8, 9, 10, 11, 12].map((h) => `<option value="${h}" ${+s.unclosed_hour === h && s.unclosed_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
+          <div><label class="lb">&nbsp;</label><button class="btn" id="s-unn" title="Надіслати собі в Telegram список незакритих записів зараз">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Надіслати зараз</button></div></div>
+          <div class="hint">Записи за минулі дні (до 60 днів), які досі «Записано». Майстриня бачить свої, власниця й адмін — усі. Якщо все закрито — нічого не приходить.</div></div></details>` : ''}
         ${'dsum_hour' in s ? `<details class="tg-it" data-tg="dsum"><summary><div class="grow"><b>Підсумок дня</b>${tgLast('dsum')}</div><span class="tg-v" data-tgv></span></summary><div class="tg-b"><div class="two"><div><label class="lb" for="s-dsh">Підсумок дня в Telegram о</label><select class="inp" id="s-dsh" title="Увечері власниці й адміну — одним повідомленням: скільки сьогодні завершено візитів, нових записів, перенесень і скасувань, по майстрах">
           <option value="" ${s.dsum_hour == null ? 'selected' : ''}>не надсилати</option>${[18, 19, 20, 21, 22, 23].map((h) => `<option value="${h}" ${+s.dsum_hour === h && s.dsum_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
           <div><label class="lb">&nbsp;</label><button class="btn" id="s-dsn" title="Надіслати підсумок за сьогодні собі в Telegram зараз">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Підсумок зараз</button></div></div>
@@ -910,7 +918,7 @@ const Admin = (() => {
     // Telegram-рядки: короткий підсумок праворуч (оновлюється одразу при зміні)
     const tgSel = (id, off) => { const e = $(id, main); if (!e) return ['', true]; const t = e.options[e.selectedIndex]?.text || ''; return e.value === '' || e.value === '0' ? [off, true] : [t, false]; };
     const TGV = {
-      daily: () => tgSel('#s-dh', 'вимкнено'), close: () => tgSel('#s-clh', 'вимкнено'), dsum: () => tgSel('#s-dsh', 'вимкнено'),
+      daily: () => tgSel('#s-dh', 'вимкнено'), close: () => tgSel('#s-clh', 'вимкнено'), dsum: () => tgSel('#s-dsh', 'вимкнено'), tomorrow: () => tgSel('#s-tmh', 'вимкнено'), unclosed: () => tgSel('#s-unh', 'вимкнено'),
       report: () => { const [t, o] = tgSel('#s-ro', 'вимкнено'); return [o ? t : '1 числа', o]; },
       weekly: () => { const [t, o] = tgSel('#s-wo', 'вимкнено'); return [o ? t : 'пн 10:00', o]; },
       backup: () => { const [t, o] = tgSel('#s-bko', 'вимкнено'); return [o ? t : 'нд 21:00', o]; },
@@ -952,6 +960,8 @@ const Admin = (() => {
       const { data, error } = await sb.rpc('open_send_now'); if (error) return toast(errMsg(error), 'bad', 5000); tgNow('open');
       toast(data ? `Надіслано: ${data} ${plural(data, 'повідомлення', 'повідомлення', 'повідомлень')}` : 'Усі вже відкрили графік (або ніхто не підключив бота)', data ? 'ok' : '', 5000);
     });
+    [['#s-tmn', 'tomorrow_send_now', 'Записи на завтра прийдуть у ваш Telegram за кілька секунд'], ['#s-unn', 'unclosed_send_now', 'Список незакритих записів прийде у ваш Telegram за кілька секунд']].forEach(([id, fn, ok]) => {
+      const b = $(id, main); if (b) b.onclick = (e) => busy(e.currentTarget, async () => { const { error } = await sb.rpc(fn); if (error) return toast(errMsg(error), 'bad', 6000); toast(ok, 'ok', 4500); }); });
     const dsn = $('#s-dsn', main); if (dsn) dsn.onclick = (e) => busy(e.currentTarget, async () => {
       const { error } = await sb.rpc('dsum_send_now'); if (error) return toast(errMsg(error), 'bad', 6000);
       toast('Підсумок за сьогодні прийде у ваш Telegram за кілька секунд', 'ok', 4500); });
@@ -980,6 +990,8 @@ const Admin = (() => {
       if ($('#s-od', main)) row.open_day = $('#s-od', main).value === '' ? null : +$('#s-od', main).value;
       if ($('#s-clh', main)) row.close_hour = $('#s-clh', main).value === '' ? null : +$('#s-clh', main).value;
       if ($('#s-dsh', main)) row.dsum_hour = $('#s-dsh', main).value === '' ? null : +$('#s-dsh', main).value;
+      if ($('#s-tmh', main)) row.tomorrow_hour = $('#s-tmh', main).value === '' ? null : +$('#s-tmh', main).value;
+      if ($('#s-unh', main)) row.unclosed_hour = $('#s-unh', main).value === '' ? null : +$('#s-unh', main).value;
       if (toMin(row.close_time) <= toMin(row.open_time)) return toast('Час закриття має бути пізніше за відкриття', 'bad');
       const { error } = await sb.from('settings').update(row).eq('id', 1); if (error) return toast(errMsg(error), 'bad');
       await Staff.reload(); if (!quiet) toast('Налаштування збережено'); return true;
