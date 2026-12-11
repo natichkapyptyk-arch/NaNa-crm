@@ -9,13 +9,13 @@
 - Хостинг: Cloudflare Pages (проєкт `nana-studio`) — кожен коміт у `main` за ~1 хв оновлює https://nana-studio.pages.dev
 - База: Supabase, проєкт `arkwtpihdaqnwhdcjpqf` (безкоштовний тариф; база ~16 МБ з 500, фото ~13 МБ з 1 ГБ).
 - Telegram-бот @NaNa_studiobot — Edge Function `supabase/functions/tg-bot`; вхід майстрів за посиланням — `supabase/functions/team-login`.
-- Уся схема бази — `schema.sql` (можна запускати повторно). Окремі оновлення — `docs/sql/РРРР-ММ-ДД-update-NN.sql`, останнє — **update-30** (запущено 11.12), наступне буде **update-31**.
+- Уся схема бази — `schema.sql` (можна запускати повторно). Окремі оновлення — `docs/sql/РРРР-ММ-ДД-update-NN.sql`, останнє — **update-31** (виплати зарплати, 11.12), наступне буде **update-32**.
 - Supabase-конектор у новому акаунті Claude не бачить проєкт салону. Базу й функції дивитися через панель браузера (у Supabase входить сама власниця) або без входу через `pub_catalog` (напр. поле `open` — хто відкрив графік на місяць).
 - Службові файли (`docs/`, `CLAUDE.md`, `schema.sql`, `supabase/`) на сайті закриті через `_redirects` (з 07.12). Але репозиторій на GitHub публічний — не писати сюди паролі, телефони чи імена клієнтів.
 
 ## Як вносити зміни (порядок)
 1. `git pull origin main` (з репозиторієм працює ще співавтор `PachoErerra`).
-2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612111358`, ставити дату-час: РРРРММДДГГХХ).
+2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612111405`, ставити дату-час: РРРРММДДГГХХ).
 3. Додати рядок у `docs/notes.md` (дата + що змінено).
 4. Коміт українською одразу в `main`, push. Перевірити, що сайт оновився: `curl -s https://nana-studio.pages.dev/ | grep <нова версія>`.
    Push з Mac власниці — по SSH ключем доступу лише до цього репозиторію (GitHub → Settings → Deploy keys, з правом запису; файл `~/.ssh/nana_crm_deploy`). У новому клоні: `git remote set-url origin git@github.com:natichkapyptyk-arch/nana-crm.git` і `git config core.sshCommand "ssh -i ~/.ssh/nana_crm_deploy -o IdentitiesOnly=yes"`.
