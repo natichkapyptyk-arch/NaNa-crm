@@ -1774,7 +1774,7 @@ declare
     "remind_hours":"нагадування, год","instagram":"Instagram","about":"про салон","last_start":"останній запис о","step_min":"крок запису, хв",
     "buffer_min":"перерва між записами, хв","lead_min":"запис не раніше ніж за, хв","max_days":"запис наперед, днів","cancel_hours":"скасування не пізніше ніж за, год","pay_link":"посилання на оплату","daily_hour":"розклад о","close_hour":"вечірня перевірка о","open_day":"нагадати відкрити графік з",
     "report_on":"щомісячний звіт","weekly_on":"підсумок тижня","backup_on":"резервна копія в Telegram","tomorrow_hour":"записи на завтра о","unclosed_hour":"незакриті записи зранку о","nudge1_days":"нагадати через, днів","nudge2_days":"«давно не були» через, днів",
-    "week_start":"тиждень з","paid_on":"дата виплати","nudge_pct":"знижка «давно не були», %","stale_days":"застарілі після, днів","site_url":"адреса сайту","tg_bot":"Telegram-бот салону"}';
+    "period_from":"період з","period_to":"період по","paid_on":"дата виплати","nudge_pct":"знижка «давно не були», %","stale_days":"застарілі після, днів","site_url":"адреса сайту","tg_bot":"Telegram-бот салону"}';
 begin
   if auth.uid() is null then return coalesce(new, old); end if;
   o := case when tg_op <> 'INSERT' then to_jsonb(old) end;
@@ -1793,7 +1793,9 @@ begin
     if tg_op = 'INSERT' then d := array['відсоток майстра: ' || nana_priv.av(n->'commission_pct') || '%']; end if;
   elsif tg_table_name = 'settings' then area := 'Налаштування'; l := 'Налаштування салону';
   elsif tg_table_name = 'salary_payouts' then area := 'Зарплата';
-    select trim(first_name || ' ' || coalesce(last_name, '')) || ' · тиждень з ' || to_char((r->>'week_start')::date, 'DD.MM.YYYY') into l from staff where id = (r->>'staff_id')::uuid;
+    select trim(first_name || ' ' || coalesce(last_name, '')) || ' · за ' || to_char((r->>'period_from')::date, 'DD.MM.YYYY')
+      || case when (r->>'period_to') is distinct from (r->>'period_from') then ' – ' || to_char((r->>'period_to')::date, 'DD.MM.YYYY') else '' end
+      into l from staff where id = (r->>'staff_id')::uuid;
   elsif tg_table_name = 'expenses' then area := 'Витрати'; l := coalesce(r->>'category', 'Витрата') || ' · ' || to_char((r->>'day')::date, 'DD.MM.YYYY');
   elsif tg_table_name = 'clients' then area := 'Клієнти'; l := coalesce(r->>'name', '') || ' · ' || coalesce(r->>'phone', '');
   elsif tg_table_name = 'payments' then area := 'Оплати';
@@ -2019,20 +2021,36 @@ create policy p_photos_read on storage.objects for select to authenticated using
 drop policy if exists p_photos_upd on storage.objects;
 create policy p_photos_upd on storage.objects for update to authenticated using (bucket_id = 'photos' and (select public.is_staff()));
 
--- виплати зарплати щотижня (11.12.2026, update-31): власниця позначає в «Зарплаті», що зарплату за тиждень (пн–нд) видали.
--- Бачать і змінюють лише власниці; майстриня може бачити лише свої виплати.
+-- виплати зарплати (11.12.2026, update-31; update-32 — за будь-який період: день, тиждень, свої дати):
+-- власниця позначає в «Зарплаті», що зарплату за період видали. Бачать і змінюють лише власниці; майстриня може бачити лише свої виплати.
 create table if not exists salary_payouts (
   id uuid primary key default gen_random_uuid(),
   staff_id uuid not null references staff(id) on delete cascade,
-  week_start date not null check (extract(isodow from week_start) = 1),   -- понеділок тижня, за який виплата
+  period_from date not null,                 -- за який період виплата: з…
+  period_to date not null,                   -- …по (день — та сама дата, тиждень — пн–нд)
   amount numeric(10,2) not null check (amount >= 0),
   paid_on date not null default ((now() at time zone 'Europe/Kyiv')::date),   -- коли видали
   note text,
   created_by uuid default auth.uid(),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint salary_payouts_period_check check (period_to >= period_from)
 );
-create index if not exists salary_payouts_week on salary_payouts (week_start);
-create index if not exists salary_payouts_staff on salary_payouts (staff_id, week_start);
+-- перехід з update-31 (було лише «тиждень з» — week_start)
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'salary_payouts' and column_name = 'week_start') then
+    alter table salary_payouts rename column week_start to period_from;
+  end if;
+end $$;
+alter table salary_payouts add column if not exists period_to date;
+update salary_payouts set period_to = period_from + 6 where period_to is null;
+alter table salary_payouts alter column period_to set not null;
+alter table salary_payouts drop constraint if exists salary_payouts_week_start_check;
+alter table salary_payouts drop constraint if exists salary_payouts_period_check;
+alter table salary_payouts add constraint salary_payouts_period_check check (period_to >= period_from);
+drop index if exists salary_payouts_week;
+drop index if exists salary_payouts_staff;
+create index if not exists salary_payouts_period on salary_payouts (period_from, period_to);
+create index if not exists salary_payouts_staff_period on salary_payouts (staff_id, period_from);
 alter table salary_payouts enable row level security;
 revoke all on salary_payouts from anon, authenticated;
 grant select, insert, update, delete on salary_payouts to authenticated;

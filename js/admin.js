@@ -24,6 +24,14 @@ const Admin = (() => {
     return mon.slice(0, 7) === sun.slice(0, 7) ? `${+mon.slice(8)} – ${fmtDay(sun, { day: 'numeric', month: 'long' })}`
       : `${fmtDay(mon, { day: 'numeric', month: 'short' })} – ${fmtDay(sun, { day: 'numeric', month: 'short' })}`;
   }
+  const daySt = (d) => ({ mode: 'day', month: d.slice(0, 7), from: d, to: d });
+  const dayLabel = (d) => fmtDay(d, { weekday: 'short', day: 'numeric', month: 'long' });
+  // підпис періоду виплати: «пт, 11 грудня» / «тиждень 7 – 13 грудня» / «1 – 15 груд.»
+  function perText(from, to) {
+    if (from === to) return dayLabel(from);
+    if (isoDow(from) === 1 && to === addDays(from, 6)) return 'тиждень ' + weekLabel(from);
+    return `${fmtDay(from, { day: 'numeric', month: 'short' })} – ${fmtDay(to, { day: 'numeric', month: 'short' })}`;
+  }
   function periodState(key, def) {
     const st = ls.get('per.' + key, null);
     if (st && st.from && st.to) return st;
@@ -31,12 +39,14 @@ const Admin = (() => {
     const [from, to] = monthRange(curMonth()); return { mode: 'month', month: curMonth(), from, to };
   }
   function periodBar(key, st, onChange, opts = {}) {
-    const [y, m] = (st.month || curMonth()).split('-'), wk = st.mode === 'week', w0 = weekOf(today());
-    const label = st.mode === 'month' ? `${MONTHS[+m - 1]} ${y}` : wk ? weekLabel(st.from) : `${fmtDay(st.from, { day: 'numeric', month: 'short' })} — ${fmtDay(st.to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    const [y, m] = (st.month || curMonth()).split('-'), wk = st.mode === 'week', dy = st.mode === 'day', w0 = weekOf(today());
+    const label = st.mode === 'month' ? `${MONTHS[+m - 1]} ${y}` : wk ? weekLabel(st.from) : dy ? dayLabel(st.from) : `${fmtDay(st.from, { day: 'numeric', month: 'short' })} — ${fmtDay(st.to, { day: 'numeric', month: 'short', year: 'numeric' })}`;
     const html = `<div class="per">
-      <button class="btn ico sm" data-pm="-1" title="${wk ? 'Попередній тиждень' : 'Попередній місяць'}">${IC.back}</button>
-      <b style="min-width:130px;text-align:center;${wk ? '' : 'text-transform:capitalize'}" title="Обраний період">${esc(label)}</b>
-      <button class="btn ico sm" data-pm="1" title="${wk ? 'Наступний тиждень' : 'Наступний місяць'}">${IC.fwd}</button>
+      <button class="btn ico sm" data-pm="-1" title="${dy ? 'Попередній день' : wk ? 'Попередній тиждень' : 'Попередній місяць'}">${IC.back}</button>
+      <b style="min-width:130px;text-align:center;${wk || dy ? '' : 'text-transform:capitalize'}" title="Обраний період">${esc(label)}</b>
+      <button class="btn ico sm" data-pm="1" title="${dy ? 'Наступний день' : wk ? 'Наступний тиждень' : 'Наступний місяць'}">${IC.fwd}</button>
+      ${opts.day ? `<button class="chip ${dy && st.from === today() ? 'on' : ''}" data-pq="dcur" title="Лише сьогодні">Сьогодні</button>
+      <button class="chip ${dy && st.from === addDays(today(), -1) ? 'on' : ''}" data-pq="dprev" title="Лише вчора">Вчора</button>` : ''}
       ${opts.week ? `<button class="chip ${wk && st.from === w0 ? 'on' : ''}" data-pq="wcur" title="Цей тиждень: з понеділка по неділю">Цей тиждень</button>
       <button class="chip ${wk && st.from === addDays(w0, -7) ? 'on' : ''}" data-pq="wprev" title="Минулий тиждень: з понеділка по неділю">Минулий тиждень</button>` : ''}
       <button class="chip ${st.mode === 'month' && st.month === curMonth() ? 'on' : ''}" data-pq="cur" title="Поточний місяць">Цей місяць</button>
@@ -46,14 +56,16 @@ const Admin = (() => {
       <span class="row" style="gap:6px" title="Свій період: з якої по яку дату"><input class="inp" type="date" data-pf value="${st.from}" style="min-height:36px;padding:5px 8px;width:auto"> — <input class="inp" type="date" data-pt value="${st.to}" style="min-height:36px;padding:5px 8px;width:auto"></span></div>`;
     const bind = (root) => {
       const set = (n) => { ls.set('per.' + key, n); onChange(n); };
-      $$('[data-pm]', root).forEach((b) => (b.onclick = () => { if (wk) return set(weekSt(addDays(st.from, 7 * +b.dataset.pm)));
+      $$('[data-pm]', root).forEach((b) => (b.onclick = () => { if (dy) return set(daySt(addDays(st.from, +b.dataset.pm))); if (wk) return set(weekSt(addDays(st.from, 7 * +b.dataset.pm)));
         const mm = shiftMonth(st.mode === 'month' ? st.month : st.from.slice(0, 7), +b.dataset.pm); const [f, t] = monthRange(mm); set({ mode: 'month', month: mm, from: f, to: t }); }));
       $$('[data-pq]', root).forEach((b) => (b.onclick = () => { const q = b.dataset.pq;
-        if (q === 'wcur' || q === 'wprev') set(weekSt(q === 'wcur' ? w0 : addDays(w0, -7)));
+        if (q === 'dcur' || q === 'dprev') set(daySt(q === 'dcur' ? today() : addDays(today(), -1)));
+        else if (q === 'wcur' || q === 'wprev') set(weekSt(q === 'wcur' ? w0 : addDays(w0, -7)));
         else if (q === 'cur' || q === 'prev') { const mm = q === 'cur' ? curMonth() : shiftMonth(curMonth(), -1); const [f, t] = monthRange(mm); set({ mode: 'month', month: mm, from: f, to: t }); }
         else { const n = q === 'd7' ? 6 : 29; set({ mode: q, month: today().slice(0, 7), from: addDays(today(), -n), to: today() }); } }));
       const pf = $('[data-pf]', root), pt = $('[data-pt]', root);
-      const cust = () => { if (pf.value && pt.value && pf.value <= pt.value) set({ mode: 'custom', month: pf.value.slice(0, 7), from: pf.value, to: pt.value }); else if (pf.value > pt.value) toast('Дата «з» має бути раніше за «по»', 'bad'); };
+      const cust = () => { if (pf.value && pt.value && pf.value === pt.value && opts.day) set(daySt(pf.value));
+        else if (pf.value && pt.value && pf.value <= pt.value) set({ mode: 'custom', month: pf.value.slice(0, 7), from: pf.value, to: pt.value }); else if (pf.value > pt.value) toast('Дата «з» має бути раніше за «по»', 'bad'); };
       pf.onchange = cust; pt.onchange = cust;
     };
     return { html, bind };
@@ -432,10 +444,10 @@ const Admin = (() => {
   async function earn(main) { return earnView(main, S().me, 'earn'); }
   // заробіток однієї людини: свій («Мій заробіток») або співробітника (з «Зарплати», key = 'pay' — за тижнями, з виплатами)
   async function earnView(main, me, key) {
-    const own = key === 'earn', st = periodState(key, own ? undefined : 'week'), wk = st.mode === 'week';
+    const own = key === 'earn', st = periodState(key, own ? undefined : 'week');
     const L = own ? { h: 'Мій заробіток', pct: 'Мій відсоток', rev: 'Виторг з моїх послуг', fut: 'для мене', list: 'Мої оплачені візити', th: 'Мені' }
       : { h: 'Заробіток', pct: 'Відсоток', rev: 'Виторг з послуг', fut: 'заробіток', list: 'Оплачені візити', th: 'Заробіток' };
-    const pb = periodBar(key, st, () => earnView(main, me, key), { week: !own });
+    const pb = periodBar(key, st, () => earnView(main, me, key), { week: !own, day: !own });
     main.innerHTML = `<div class="pg-h">${own ? '' : `<a class="btn ico" href="#/staff/salary" title="Назад до списку «Зарплата»">${IC.back}</a>`}<h1>${own ? L.h : esc(fullName(me))}</h1></div>${pb.html}<div id="e-body"><div class="spin"></div></div>`; pb.bind(main);
     const [f, t] = tsRange(st.from, st.to);
     const [pays, ap, outs] = await Promise.all([
@@ -452,7 +464,7 @@ const Admin = (() => {
       <div class="kpi"><div class="l">${L.rev}</div><div class="v">${money(rev)}</div></div>
       <div class="kpi"><div class="l">Візитів</div><div class="v">${pays.length}</div></div>
       <div class="kpi"><div class="l">Ще заплановано</div><div class="v">${fut.length}</div><div class="d mut">≈ ${money(fut.reduce((s, a) => s + +a.price, 0) * pctNow / 100)} ${L.fut}</div></div></div>
-      ${outs ? payoutsCard(outs, my, wk) : ''}
+      ${outs ? payoutsCard(outs, my, st) : ''}
       ${(() => { const ct = {}; pays.forEach((p) => { const c = Staff.svcById(one(p.appointments)?.service_id)?.category || 'Інше'; ct[c] = ct[c] || { n: 0, r: 0, m: 0 }; ct[c].n++; ct[c].r += +p.amount; ct[c].m += +p.commission; });
         const l = Object.entries(ct).sort((a, b) => b[1].m - a[1].m), mx = Math.max(1, ...l.map((x) => x[1].m));
         return l.length ? `<div class="card mt"><h3>За категоріями</h3>${l.map(([c, x]) => `<div class="hbar"><div class="t"><span class="ell">${esc(c)} <span class="mut">· ${x.n} ${plural(x.n, 'візит', 'візити', 'візитів')} · чеки ${money(x.r)}</span></span><span class="nw b">${money(x.m)}</span></div><div class="tr"><i class="y" style="width:${(x.m / mx) * 100}%"></i></div></div>`).join('')}<div class="hint">Праворуч — заробіток за категорією.</div></div>` : ''; })()}
@@ -461,49 +473,57 @@ const Admin = (() => {
       <div class="tbl-wrap d-only"><table class="tbl"><thead><tr><th>Дата</th><th>Клієнт</th><th>Послуга</th><th class="r">Чек</th><th class="r">%</th><th class="r">${L.th}</th></tr></thead><tbody>
       ${pays.map((p) => { const a = one(p.appointments); return `<tr><td class="nw">${esc(fmtDay(dayOf(p.paid_at), { day: 'numeric', month: 'short' }))}</td><td>${esc(one(a?.clients)?.name || '')}</td><td>${esc(Staff.svcById(a?.service_id)?.name || '')}</td><td class="r">${money(p.amount)}</td><td class="r">${num(p.commission_pct)}%</td><td class="r b">${money(p.commission)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="mut">Ще немає оплат за цей період</td></tr>'}
       </tbody></table></div></div>`;
-    const pn = $('#po-new', eb); if (pn) pn.onclick = () => payoutSheet(me, st.from, my, outs, () => earnView(main, me, key));
+    const pn = $('#po-new', eb); if (pn) pn.onclick = () => payoutSheet(me, st, my, inside(outs, st), () => earnView(main, me, key));
   }
 
-  /* ================= ЗАРПЛАТА — заробіток кожного співробітника і щотижневі виплати (лише власниці) ================= */
-  // виплати за період (за тижнями, що починаються в періоді); null — якщо база ще без виплат (update-31)
+  /* ================= ЗАРПЛАТА — заробіток кожного співробітника і виплати за день / тиждень / період (лише власниці) ================= */
+  // виплати, що перетинаються з періодом; null — якщо база ще без виплат (update-31/32)
   async function payoutsLoad(from, to, staffId) {
     try {
-      return await qAll(() => { let q = sb.from('salary_payouts').select('id,staff_id,week_start,amount,paid_on,note').gte('week_start', from).lte('week_start', to);
-        if (staffId) q = q.eq('staff_id', staffId); return q.order('week_start').order('paid_on'); });
+      return await qAll(() => { let q = sb.from('salary_payouts').select('id,staff_id,period_from,period_to,amount,paid_on,note').lte('period_from', to).gte('period_to', from);
+        if (staffId) q = q.eq('staff_id', staffId); return q.order('period_from').order('paid_on'); });
     } catch (e) { return null; }
   }
+  // «за цей період» — виплати повністю всередині періоду (день у тижні — так, тиждень у дні — ні)
+  const inside = (l, st) => (l || []).filter((o) => o.period_from >= st.from && o.period_to <= st.to);
+  const around = (l, st) => (l || []).filter((o) => !(o.period_from >= st.from && o.period_to <= st.to));
+  // більша виплата, у яку весь обраний період уже входить (напр. день у виплаченому тижні) — щоб не заплатити двічі
+  const cover = (l, st) => around(l, st).filter((o) => o.period_from <= st.from && o.period_to >= st.to);
   const sumAmt = (l) => (l || []).reduce((a, o) => a + +o.amount, 0);
   const leftOf = (earned, paid) => Math.max(0, Math.round(earned - paid));
-  function payoutsCard(outs, earned, wk) {
-    const paid = sumAmt(outs), left = leftOf(earned, paid);
+  const perWord = (st) => (st.mode === 'day' ? 'за день' : st.mode === 'week' ? 'за тиждень' : 'за період');
+  const outRow = (o, del) => `<div class="m-row"><div class="grow"><div class="b sm">✅ ${money(o.amount)} <span class="mut" style="font-weight:400">· за ${esc(perText(o.period_from, o.period_to))}</span></div>
+    <div class="xs mut">видано ${esc(fmtDay(o.paid_on, { day: 'numeric', month: 'long' }))}${o.note ? ' · ' + esc(o.note) : ''}</div></div>${del ? `<button class="btn sm ghost" data-del="${o.id}" title="Прибрати цю позначку (якщо позначили помилково)">Прибрати</button>` : ''}</div>`;
+  function payoutsCard(all, earned, st) {
+    const outs = inside(all, st), other = around(all, st), cov = cover(all, st), paid = sumAmt(outs), left = cov.length ? 0 : leftOf(earned, paid);
     return `<div class="card mt"><div class="row wrap" style="justify-content:space-between"><h3 style="margin:0">Виплати</h3>
-        ${wk && (left || !outs.length) ? `<button class="btn sm pri" id="po-new" title="Позначити, що зарплату за цей тиждень видали">${paid ? 'Доплатити' : 'Виплатити'}</button>` : wk ? '<button class="btn sm" id="po-new" title="Подивитися або прибрати позначку">Змінити</button>' : ''}</div>
-      ${outs.map((o) => `<div class="m-row"><div class="grow"><div class="b sm">✅ ${money(o.amount)} <span class="mut" style="font-weight:400">· тиждень ${esc(weekLabel(o.week_start))}</span></div>
-        <div class="xs mut">видано ${esc(fmtDay(o.paid_on, { day: 'numeric', month: 'long' }))}${o.note ? ' · ' + esc(o.note) : ''}</div></div></div>`).join('') || '<div class="mut sm mt">Ще немає позначених виплат за цей період</div>'}
-      <div class="hint">Виплачено ${money(paid)} із ${money(earned)}${left ? ` · <b>лишилось ${money(left)}</b>` : paid ? ' · усе виплачено' : ''}${wk ? '' : '. Щоб позначити виплату, оберіть тиждень.'}</div></div>`;
+        ${cov.length && !outs.length ? '' : left || !outs.length ? `<button class="btn sm pri" id="po-new" title="Позначити, що зарплату ${perWord(st)} видали">${paid ? 'Доплатити' : 'Виплатити'}</button>` : '<button class="btn sm" id="po-new" title="Подивитися або прибрати позначку">Змінити</button>'}</div>
+      ${outs.map((o) => outRow(o)).join('') || `<div class="mut sm mt">Ще немає позначених виплат ${perWord(st)}</div>`}
+      ${cov.length ? `<div class="hint">✅ Цей період уже входить у виплату: ${cov.map((o) => `${money(o.amount)} за ${esc(perText(o.period_from, o.period_to))}`).join('; ')}.</div>` : ''}
+      ${other.length > cov.length ? `<div class="hint">Є також виплати, що лише частково входять у цей період: ${other.filter((o) => !cov.includes(o)).map((o) => `${money(o.amount)} за ${esc(perText(o.period_from, o.period_to))}`).join('; ')}.</div>` : ''}
+      ${cov.length && !outs.length ? '' : `<div class="hint">Виплачено ${money(paid)} із ${money(earned)}${left ? ` · <b>лишилось ${money(left)}</b>` : paid ? ' · усе виплачено' : ''}</div>`}</div>`;
   }
-  // позначити виплату за тиждень (mon — понеділок) або прибрати позначку
-  function payoutSheet(p, mon, earned, list, done) {
-    const paid = sumAmt(list), left = leftOf(earned, paid);
+  // позначити виплату за обраний період (день, тиждень чи свої дати) або прибрати позначку
+  function payoutSheet(p, st, earned, list, done) {
+    const paid = sumAmt(list), left = leftOf(earned, paid), per = perText(st.from, st.to);
     const s = sheet({ title: 'Виплата: ' + esc(fullName(p)), body: `
-      <p class="mut sm" style="margin:0 0 10px">Тиждень <b>${esc(weekLabel(mon))}</b> · заробіток ${money(earned)}${paid ? ` · уже виплачено ${money(paid)}` : ''}</p>
-      ${list.map((o) => `<div class="m-row"><div class="grow"><div class="b sm">✅ ${money(o.amount)}</div><div class="xs mut">видано ${esc(fmtDay(o.paid_on, { day: 'numeric', month: 'long' }))}${o.note ? ' · ' + esc(o.note) : ''}</div></div>
-        <button class="btn sm ghost" data-del="${o.id}" title="Прибрати цю позначку (якщо позначили помилково)">Прибрати</button></div>`).join('')}
+      <p class="mut sm" style="margin:0 0 10px">За <b>${esc(per)}</b> · заробіток ${money(earned)}${paid ? ` · уже виплачено ${money(paid)}` : ''}</p>
+      ${list.map((o) => outRow(o, true)).join('')}
       <div class="two ${list.length ? 'mt' : ''}"><div><label class="lb" for="po-a">${paid ? 'Доплатити' : 'Сума'}, ₴</label><input class="inp" type="number" id="po-a" min="0" step="1" inputmode="decimal" value="${left || ''}" autofocus></div>
       <div><label class="lb" for="po-d">Дата виплати</label><input class="inp" type="date" id="po-d" value="${today()}"></div></div>
       <label class="lb" for="po-n">Коментар</label><input class="inp" id="po-n" maxlength="200" placeholder="Необовʼязково: готівкою, на карту…">`,
-      foot: `<button class="btn" data-x2 title="Закрити, нічого не змінюючи">Закрити</button><button class="btn pri" id="po-ok" title="Зберегти: зарплату за цей тиждень видали">✅ Позначити виплату</button>` });
+      foot: `<button class="btn" data-x2 title="Закрити, нічого не змінюючи">Закрити</button><button class="btn pri" id="po-ok" title="Зберегти: зарплату за ${esc(per)} видали">✅ Позначити виплату</button>` });
     $('[data-x2]', s.el).onclick = s.close;
     $('#po-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       const amount = +$('#po-a', s.el).value;
       if (!(amount > 0)) return toast('Вкажіть суму виплати', 'bad');
-      const { error } = await sb.from('salary_payouts').insert({ id: crypto.randomUUID(), staff_id: p.id, week_start: mon, amount, paid_on: $('#po-d', s.el).value || today(), note: $('#po-n', s.el).value.trim() || null });
+      const { error } = await sb.from('salary_payouts').insert({ id: crypto.randomUUID(), staff_id: p.id, period_from: st.from, period_to: st.to, amount, paid_on: $('#po-d', s.el).value || today(), note: $('#po-n', s.el).value.trim() || null });
       if (error) return toast(errMsg(error), 'bad');
       s.close(); toast(`Виплату ${money(amount)} позначено`); done();
     });
     $$('[data-del]', s.el).forEach((b) => (b.onclick = async () => {
       const o = list.find((x) => x.id === b.dataset.del); if (!o) return;
-      if (!(await confirmBox('Прибрати позначку про виплату?', { ok: 'Прибрати', danger: true, sub: `${esc(fullName(p))}: ${money(o.amount)}, видано ${esc(fmtDay(o.paid_on, { day: 'numeric', month: 'long' }))}. Запис про виплату зникне (це не повертає гроші).` }))) return;
+      if (!(await confirmBox('Прибрати позначку про виплату?', { ok: 'Прибрати', danger: true, sub: `${esc(fullName(p))}: ${money(o.amount)} за ${esc(perText(o.period_from, o.period_to))}, видано ${esc(fmtDay(o.paid_on, { day: 'numeric', month: 'long' }))}. Запис про виплату зникне (це не повертає гроші).` }))) return;
       const { error } = await sb.from('salary_payouts').delete().eq('id', o.id);
       if (error) return toast(errMsg(error), 'bad');
       s.close(); toast('Позначку прибрано'); done();
@@ -511,8 +531,8 @@ const Admin = (() => {
   }
   async function salary(main, arg) {
     if (arg) { const p = Staff.byId(arg); if (p) return earnView(main, p, 'pay'); }
-    const st = periodState('pay', 'week'), wk = st.mode === 'week';
-    const pb = periodBar('pay', st, () => salary(main), { week: true });
+    const st = periodState('pay', 'week');
+    const pb = periodBar('pay', st, () => salary(main), { week: true, day: true });
     main.innerHTML = `<div class="pg-h"><h1>Зарплата</h1></div>${pb.html}<div id="sl-body"><div class="spin"></div></div>`; pb.bind(main);
     const [f, t] = tsRange(st.from, st.to);
     const [pays, outs] = await Promise.all([
@@ -523,37 +543,40 @@ const Admin = (() => {
     pays.forEach((p) => { const x = (by[p.staff_id] = by[p.staff_id] || { n: 0, r: 0, c: 0 }); x.n++; x.r += +p.amount; x.c += +p.commission; });
     (outs || []).forEach((o) => (po[o.staff_id] = po[o.staff_id] || []).push(o));
     // усі, хто працює, і ті, хто вже не працює, але мав оплати чи виплати за цей період
-    const rows = S().staff.filter((p) => p.is_active || by[p.id] || po[p.id]).map((p) => { const x = by[p.id] || { n: 0, r: 0, c: 0 }, paid = sumAmt(po[p.id]);
-        return { p, ...x, paid, left: leftOf(x.c, paid), outs: po[p.id] || [] }; })
+    const rows = S().staff.filter((p) => p.is_active || by[p.id] || po[p.id]).map((p) => { const x = by[p.id] || { n: 0, r: 0, c: 0 }, mine = inside(po[p.id], st), paid = sumAmt(mine), cov = cover(po[p.id], st);
+        return { p, ...x, paid, left: cov.length ? 0 : leftOf(x.c, paid), outs: mine, cov, other: around(po[p.id], st).filter((o) => !cov.includes(o)) }; })
       .sort((a, b) => b.c - a.c || b.r - a.r || fullName(a.p).localeCompare(fullName(b.p), 'uk'));
     const tot = rows.reduce((a, x) => ({ n: a.n + x.n, r: a.r + x.r, c: a.c + x.c, paid: a.paid + x.paid, left: a.left + x.left }), { n: 0, r: 0, c: 0, paid: 0, left: 0 });
     const status = (x) => {
       if (!outs) return '';
-      if (x.paid && !x.left) return `<span class="pill done" ${wk ? `data-po="${x.p.id}" role="button" tabindex="0"` : ''} title="${wk ? 'Подивитися або прибрати позначку' : 'Виплачено за тижні цього періоду'}">✅ виплачено</span>`;
-      if (x.paid) return `<span class="pill w" ${wk ? `data-po="${x.p.id}" role="button" tabindex="0"` : ''} title="${wk ? 'Доплатити або подивитися виплати' : 'Виплачено за тижні цього періоду'}">виплачено ${money(x.paid)} · лишилось ${money(x.left)}</span>`;
-      if (x.c > 0) return wk ? `<button class="btn sm pri" data-po="${x.p.id}" title="Позначити, що зарплату за цей тиждень видали">Виплатити</button>` : '<span class="pill due">не виплачено</span>';
-      return '';
+      let h = '';
+      if (x.cov.length && !x.paid) h = `<span class="pill done" title="Цей період уже входить у більшу виплату — окремо платити не треба">✅ у виплаті за ${esc(perText(x.cov[0].period_from, x.cov[0].period_to))}</span>`;
+      else if (x.paid && !x.left) h = `<span class="pill done" data-po="${x.p.id}" role="button" tabindex="0" title="Подивитися або прибрати позначку">✅ виплачено</span>`;
+      else if (x.paid) h = `<span class="pill w" data-po="${x.p.id}" role="button" tabindex="0" title="Доплатити або подивитися виплати">виплачено ${money(x.paid)} · лишилось ${money(x.left)}</span>`;
+      else if (x.c > 0) h = `<button class="btn sm pri" data-po="${x.p.id}" title="Позначити, що зарплату ${perWord(st)} видали">Виплатити</button>`;
+      if (x.other.length) h += `<span class="xs mut" title="Ця виплата лише частково входить в обраний період">є виплата за ${esc(x.other.map((o) => perText(o.period_from, o.period_to)).join(', '))}</span>`;
+      return h;
     };
     body.innerHTML = `<div class="kpis">
-        <div class="kpi main"><div class="l">${wk ? 'Заробили за тиждень' : 'Заробили за період'}</div><div class="v">${money(tot.c)}</div></div>
+        <div class="kpi main"><div class="l">Заробили ${perWord(st)}</div><div class="v">${money(tot.c)}</div></div>
         ${outs ? `<div class="kpi"><div class="l">Виплачено</div><div class="v">${money(tot.paid)}</div></div>
         <div class="kpi${tot.left ? ' warn' : ''}"><div class="l">Залишилось виплатити</div><div class="v">${money(tot.left)}</div></div>` : ''}
         <div class="kpi"><div class="l">Виторг з послуг</div><div class="v">${money(tot.r)}</div><div class="d mut">${tot.n} ${plural(tot.n, 'оплата', 'оплати', 'оплат')}</div></div></div>
-      ${outs ? '' : '<div class="card mt sm">Щоб позначати виплати, потрібне оновлення бази (update-31).</div>'}
+      ${outs ? '' : '<div class="card mt sm">Щоб позначати виплати, потрібне оновлення бази.</div>'}
       <h3 class="mt">Співробітники</h3>
       ${rows.map((x) => { const pct = Staff.payPct(x.p.id);
         return `<div class="list-row ${x.p.is_active ? '' : 'off'}" data-go="#/staff/salary/${x.p.id}" role="link" tabindex="0" title="Відкрити заробіток і виплати: ${esc(fullName(x.p))}">${avatar(x.p, 's')}
           <div class="grow" style="min-width:0"><div class="nm ell">${esc(fullName(x.p))}${x.p.is_active ? '' : ' <span class="pill cancel">не працює</span>'}</div>
           <div class="sub">${ROLE[x.p.role] || ''}${pct || x.p.is_bookable ? ' · ' + num(pct) + '%' : ''} · ${x.n} ${plural(x.n, 'візит', 'візити', 'візитів')}${x.n ? ' · чеки ' + money(x.r) : ''}</div></div>
           <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:5px"><div class="b nw">${money(x.c)}</div>${status(x)}</div></div>`; }).join('') || '<div class="card mut">Немає співробітників</div>'}
-      <div class="hint">Заробіток — відсоток від кожної оплати${wk ? ' за тиждень (з понеділка по неділю)' : ' за період'}, як «До виплати майстрам» у Дашборді. ${wk ? '«Виплатити» — позначити, що зарплату за цей тиждень видали.' : 'Щоб позначити виплату, оберіть тиждень.'} Натисніть на людину, щоб побачити всі її оплати й виплати.</div>`;
+      <div class="hint">Заробіток — відсоток від кожної оплати ${perWord(st)}, як «До виплати майстрам» у Дашборді. «Виплатити» — позначити, що зарплату ${perWord(st)} видали: можна за день, за тиждень або за свої дати. Натисніть на людину, щоб побачити всі її оплати й виплати.</div>`;
     $$('[data-go]', body).forEach((el) => {
       const go = () => (location.hash = el.dataset.go);
       el.onclick = (e) => { if (!e.target.closest('[data-po]')) go(); };
       el.onkeydown = (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } };
     });
     $$('[data-po]', body).forEach((b) => {
-      const open = (e) => { e.stopPropagation(); e.preventDefault(); const x = rows.find((r) => r.p.id === b.dataset.po); if (x) payoutSheet(x.p, st.from, x.c, x.outs, () => salary(main)); };
+      const open = (e) => { e.stopPropagation(); e.preventDefault(); const x = rows.find((r) => r.p.id === b.dataset.po); if (x) payoutSheet(x.p, st, x.c, x.outs, () => salary(main)); };
       b.onclick = open; b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') open(e); };
     });
   }
