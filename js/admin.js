@@ -581,6 +581,186 @@ const Admin = (() => {
     });
   }
 
+  /* ================= МАТЕРІАЛИ — облік матеріалів студії: залишки, мінімум, купили / використали, перерахунок (власниця й адмін) ================= */
+  const M_AREAS = ['Манікюр', 'Брови', 'Вії', 'Загальне'];
+  const M_UNITS = ['шт', 'уп.', 'фл.', 'пара', 'банка', 'рулон', 'г', 'мл'];
+  const qf = (q) => new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(+q || 0);
+  const isLow = (m) => m.min_qty != null && +m.qty <= +m.min_qty;
+  const lowTxt = (m) => (+m.qty <= 0 ? 'немає' : `є ${qf(m.qty)} ${m.unit}`) + ` (мінімум ${qf(m.min_qty)})`;
+  const MV = { out: ['Використали', 'Скільки використали'], in: ['Купили', 'Скільки купили'], count: ['Перерахунок', 'Скільки є насправді'] };
+  const tKyiv = (x) => new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }).format(new Date(x));
+  // типовий список для старту (кількість 0 — внести при першому перерахунку; зайве — «Прибрати з обліку»)
+  const M_STARTER = [
+    ['Манікюр', 'База', 'фл.'], ['Манікюр', 'Топ', 'фл.'], ['Манікюр', 'Гель-лак (кольори)', 'фл.'], ['Манікюр', 'Праймер / дегідратор', 'фл.'],
+    ['Манікюр', 'Рідина для зняття липкого шару', 'фл.'], ['Манікюр', 'Рідина для зняття гель-лаку', 'фл.'], ['Манікюр', 'Олійка для кутикули', 'фл.'],
+    ['Манікюр', 'Пилочки одноразові', 'шт'], ['Манікюр', 'Бафи', 'шт'], ['Манікюр', 'Ковпачки для фрези', 'шт'],
+    ['Брови', 'Фарба для брів', 'уп.'], ['Брови', 'Хна для брів', 'уп.'], ['Брови', 'Окисник', 'фл.'],
+    ['Брови', 'Склад для ламінування №1', 'шт'], ['Брови', 'Склад для ламінування №2', 'шт'], ['Брови', 'Догляд після ламінування (№3)', 'шт'],
+    ['Вії', 'Вії для нарощення', 'уп.'], ['Вії', 'Клей для вій', 'фл.'], ['Вії', 'Праймер для вій', 'фл.'], ['Вії', 'Ремувер для вій', 'фл.'], ['Вії', 'Патчі під очі', 'пара'],
+    ['Загальне', 'Рукавички', 'уп.'], ['Загальне', 'Серветки безворсові', 'уп.'], ['Загальне', 'Мікробраші', 'уп.'], ['Загальне', 'Простирадла одноразові', 'рулон'],
+    ['Загальне', 'Крафт-пакети для стерилізації', 'уп.'], ['Загальне', 'Засіб для дезінфекції', 'фл.'], ['Загальне', 'Антисептик для рук', 'фл.'],
+  ];
+  // null — база ще без матеріалів (update-33)
+  async function stockLoad() {
+    const { data, error } = await sb.from('materials').select('id,name,area,unit,qty,min_qty,price,note,is_active').order('name');
+    return error ? null : data;
+  }
+  const byArea = (list) => { const g = {}; list.forEach((m) => (g[m.area] = g[m.area] || []).push(m));
+    return Object.keys(g).sort((a, b) => (M_AREAS.indexOf(a) + 1 || 99) - (M_AREAS.indexOf(b) + 1 || 99) || a.localeCompare(b, 'uk')).map((a) => [a, g[a]]); };
+  async function stock(main, arg) {
+    if (arg === 'count') return stockCount(main);
+    main.innerHTML = `<div class="pg-h"><h1>Матеріали</h1><button class="btn pri" id="mt-new" title="Додати новий матеріал">${IC.plus} Матеріал</button></div><div id="mt-body"><div class="spin"></div></div>`;
+    const all = await stockLoad();
+    const body = $('#mt-body'); if (!body) return;
+    if (!all) { $('#mt-new', main).remove(); body.innerHTML = '<div class="card">Щоб вести облік матеріалів, потрібне оновлення бази (update-33).</div>'; return; }
+    const list = all.filter((m) => m.is_active), off = all.filter((m) => !m.is_active), low = list.filter(isLow);
+    const areas = byArea(list), fil = ls.get('mt.area', 'all'), cur = areas.some(([a]) => a === fil) ? fil : 'all';
+    const worth = list.reduce((a, m) => a + (m.price != null ? Math.max(0, +m.qty) * +m.price : 0), 0);
+    const row = (m) => `<div class="list-row ${m.is_active ? '' : 'off'}" data-m="${m.id}" role="button" tabindex="0" title="Купили, використали, перерахунок, історія: ${esc(m.name)}">
+        <div class="grow" style="min-width:0"><div class="nm ell">${esc(m.name)}</div>
+        <div class="sub">${m.min_qty != null ? `мінімум ${qf(m.min_qty)} ${esc(m.unit)}` : 'без мінімуму'}${money$() && m.price != null ? ` · ${money(m.price)} за ${esc(m.unit)}` : ''}</div></div>
+        <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div class="b nw">${qf(m.qty)} ${esc(m.unit)}</div>
+        ${!m.is_active ? '' : isLow(m) ? `<span class="pill ${+m.qty <= 0 ? 'cancel' : 'w'}">${+m.qty <= 0 ? 'немає' : 'закінчується'}</span>` : ''}</div></div>`;
+    body.innerHTML = list.length ? `
+      <div class="kpis">
+        <div class="kpi"><div class="l">Матеріалів в обліку</div><div class="v">${list.length}</div></div>
+        <div class="kpi${low.length ? ' warn' : ''}"><div class="l">Треба купити</div><div class="v">${low.length}</div></div>
+        ${money$() && worth ? `<div class="kpi"><div class="l">На полицях на суму</div><div class="v">${money(worth)}</div><div class="d mut">за цінами закупівлі</div></div>` : ''}</div>
+      <div class="row wrap mt" style="gap:8px"><a class="btn" href="#/staff/stock/count" title="Інвентаризація: пройти по полицях і вписати, скільки є насправді">📋 Перерахунок</a>
+        <button class="btn" id="mt-tg" title="Надіслати собі в Telegram список того, що закінчується">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Список у Telegram</button></div>
+      ${low.length ? `<div class="card mt"><div class="row wrap" style="justify-content:space-between"><h3 style="margin:0">🛒 Треба купити</h3><button class="btn sm" id="mt-copy" title="Скопіювати список, щоб надіслати постачальнику чи в чат">Скопіювати список</button></div>
+        ${low.map((m) => `<div class="sm" style="margin-top:6px">• <b>${esc(m.name)}</b> — ${esc(lowTxt(m))}</div>`).join('')}</div>` : ''}
+      <div class="chips mt">${[['all', 'Усі']].concat(areas.map(([a]) => [a, a])).map(([k, t]) => `<button class="chip ${cur === k ? 'on' : ''}" data-ar="${esc(k)}" title="${k === 'all' ? 'Усі матеріали' : 'Лише: ' + esc(t)}">${esc(t)}</button>`).join('')}</div>
+      ${areas.filter(([a]) => cur === 'all' || a === cur).map(([a, l]) => `<h3 class="mt">${esc(a)} <span class="mut sm" style="font-weight:400">${l.length}</span></h3>${l.map(row).join('')}`).join('')}
+      ${off.length ? `<details class="mt"><summary class="sm mut" style="cursor:pointer">Прибрані з обліку (${off.length})</summary><div class="mt">${off.map(row).join('')}</div></details>` : ''}
+      <div class="hint">Натисніть на матеріал, щоб записати «Купили» чи «Використали» або подивитися історію. Коли залишок стає не більшим за мінімум — матеріал потрапляє в «Треба купити», а вранці приходить нагадування в Telegram (час — у «Налаштуваннях»). Раз на місяць зробіть «Перерахунок» — буде видно, де розбіжності.</div>`
+      : `<div class="card"><h3 style="margin-top:0">Ще немає матеріалів</h3>
+        <p class="mut sm">Почніть з типового списку для манікюру, брів і вій (${M_STARTER.length} позицій) — потім приберіть зайве, допишіть своє і зробіть «Перерахунок», щоб внести, скільки є зараз. Або додавайте матеріали по одному кнопкою «Матеріал».</p>
+        <button class="btn pri" id="mt-start" title="Додати типовий список матеріалів (кількість 0)">Додати типовий список</button></div>`;
+    $('#mt-new', main).onclick = () => materialEdit(null, () => stock(main));
+    const st = $('#mt-start', body); if (st) st.onclick = (e) => busy(e.currentTarget, async () => {
+      const { error } = await sb.from('materials').insert(M_STARTER.map(([area, name, unit]) => ({ id: crypto.randomUUID(), area, name, unit })));
+      if (error) return toast(errMsg(error), 'bad');
+      toast(`Додано ${M_STARTER.length} матеріалів. Тепер «Перерахунок» — впишіть, скільки є`, 'ok', 5000); stock(main);
+    });
+    $$('[data-ar]', body).forEach((b) => (b.onclick = () => { ls.set('mt.area', b.dataset.ar); stock(main); }));
+    $$('[data-m]', body).forEach((el) => {
+      const open = () => { const m = all.find((x) => x.id === el.dataset.m); if (m) materialSheet(m, () => stock(main)); };
+      el.onclick = open; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
+    });
+    const cp = $('#mt-copy', body); if (cp) cp.onclick = async () => {
+      try { await navigator.clipboard.writeText('Треба купити:\n' + low.map((m) => `• ${m.name} — ${lowTxt(m)}`).join('\n')); toast('Список скопійовано'); } catch (e) { toast('Не вдалося скопіювати', 'bad'); } };
+    const tg = $('#mt-tg', body); if (tg) tg.onclick = (e) => busy(e.currentTarget, async () => {
+      const { error } = await sb.rpc('stock_send_now'); if (error) return toast(errMsg(error), 'bad', 6000);
+      toast('Список прийде у ваш Telegram за кілька секунд', 'ok', 4500); });
+  }
+  // матеріал: купили / використали / перерахунок, історія, зміни
+  async function materialSheet(m, done) {
+    const u = esc(m.unit), s = sheet({ title: esc(m.name), body: '<div class="spin"></div>' });
+    const { data: moves } = await sb.from('material_moves').select('id,kind,qty,delta,price,note,staff_id,created_at').eq('material_id', m.id).order('created_at', { ascending: false }).limit(30);
+    if (!s.el.isConnected) return;
+    const who = (id) => Staff.byId(id)?.first_name || '';
+    const mvRow = (x) => { const d = +x.delta, sign = d > 0 ? '+' : d < 0 ? '−' : '±';
+      return `<div class="m-row"><div class="grow"><div class="sm"><b>${sign}${qf(Math.abs(d))} ${u}</b> · ${x.kind === 'in' ? 'купили' : x.kind === 'out' ? 'використали' : `перерахунок: було ${qf(+x.qty - d)}, стало ${qf(x.qty)}`}${money$() && x.price != null ? ` · ${money(x.price)} за ${u}` : ''}</div>
+        <div class="xs mut">${esc(tKyiv(x.created_at))}${who(x.staff_id) ? ' · ' + esc(who(x.staff_id)) : ''}${x.note ? ' · ' + esc(x.note) : ''}</div></div></div>`; };
+    $('.sh-b', s.el).innerHTML = `
+      <p class="mut sm" style="margin:0 0 10px">${esc(m.area)} · є зараз <b>${qf(m.qty)} ${u}</b>${m.min_qty != null ? ` · мінімум ${qf(m.min_qty)}` : ''}${isLow(m) && m.is_active ? ' · <b style="color:var(--warn)">треба купити</b>' : ''}</p>
+      ${m.is_active ? `<div class="chips">${Object.keys(MV).map((k) => `<button class="chip ${k === 'out' ? 'on' : ''}" data-k="${k}" title="${MV[k][1]}">${MV[k][0]}</button>`).join('')}</div>
+      <div class="two mt"><div><label class="lb" for="mv-q" id="mv-ql">${MV.out[1]}, ${u}</label><input class="inp" type="number" id="mv-q" min="0" step="any" inputmode="decimal" value="1" autofocus></div>
+        ${money$() ? `<div id="mv-pw" hidden><label class="lb" for="mv-p">Ціна за ${u}, ₴</label><input class="inp" type="number" id="mv-p" min="0" step="any" inputmode="decimal" value="${m.price ?? ''}"></div>` : ''}</div>
+      ${money$() ? `<label class="row" id="mv-ew" hidden style="gap:8px;margin-top:10px;cursor:pointer"><input type="checkbox" id="mv-e" checked style="accent-color:var(--gr)"> <span class="sm">Записати у «Витрати» → Матеріали<b id="mv-es"></b></span></label>` : ''}
+      <label class="lb" for="mv-n">Коментар</label><input class="inp" id="mv-n" maxlength="200" placeholder="Необовʼязково">
+      <button class="btn pri mt" id="mv-ok" style="width:100%" title="Зберегти">✅ Зберегти</button>` : '<p class="sm">Цей матеріал прибрано з обліку — його не видно в списку й у нагадуваннях. Історія лишилась.</p>'}
+      <h3 class="mt">Історія</h3>${(moves || []).map(mvRow).join('') || '<div class="mut sm">Ще нічого не записано</div>'}
+      <div class="row wrap mt" style="gap:8px"><button class="btn sm" id="mt-ed" title="Назва, розділ, одиниця, мінімум${money$() ? ', ціна' : ''}">Змінити</button>
+        <button class="btn sm ghost" id="mt-off" title="${m.is_active ? 'Сховати зі списку (історія лишиться)' : 'Повернути в список'}">${m.is_active ? 'Прибрати з обліку' : 'Повернути в облік'}</button></div>`;
+    let k = 'out';
+    const q = $('#mv-q', s.el), es = () => { const e = $('#mv-es', s.el); if (!e) return; const sum = Math.round(+q.value * +($('#mv-p', s.el).value || 0) * 100) / 100; e.textContent = sum > 0 ? ': ' + money(sum) : ''; };
+    $$('[data-k]', s.el).forEach((b) => (b.onclick = () => { k = b.dataset.k;
+      $$('[data-k]', s.el).forEach((x) => x.classList.toggle('on', x === b));
+      $('#mv-ql', s.el).textContent = `${MV[k][1]}, ${m.unit}`;
+      q.value = k === 'out' ? 1 : k === 'count' ? +m.qty : '';
+      const pw = $('#mv-pw', s.el), ew = $('#mv-ew', s.el); if (pw) pw.hidden = k !== 'in'; if (ew) ew.hidden = k !== 'in'; es(); q.focus(); }));
+    if (q) { q.oninput = es; const p = $('#mv-p', s.el); if (p) p.oninput = es; }
+    const ok = $('#mv-ok', s.el); if (ok) ok.onclick = (e) => busy(e.currentTarget, async () => {
+      const v = q.value.trim() === '' ? NaN : +q.value;
+      if (!(v >= 0) || (k !== 'count' && !(v > 0))) return toast('Вкажіть кількість', 'bad');
+      if (k === 'out' && v > +m.qty) return toast(`Стільки немає (за обліком ${qf(m.qty)} ${m.unit}). Якщо насправді більше — оберіть «Перерахунок»`, 'bad', 6000);
+      const pv = $('#mv-p', s.el)?.value.trim(), price = k === 'in' && pv ? +pv : null, note = $('#mv-n', s.el).value.trim() || null;
+      const { error } = await sb.from('material_moves').insert({ id: crypto.randomUUID(), material_id: m.id, kind: k, qty: v, price, note });
+      if (error) return toast(errMsg(error), 'bad', 6000);
+      if (k === 'in' && price && $('#mv-e', s.el)?.checked) {
+        const { error: e2 } = await sb.from('expenses').insert({ day: today(), category: 'Матеріали', amount: Math.round(v * price * 100) / 100, note: `${m.name} — ${qf(v)} ${m.unit}` });
+        if (e2) toast('Залишок збережено, але у «Витрати» не записалось: ' + errMsg(e2), 'bad', 6000);
+      }
+      s.close(); toast(k === 'count' ? 'Перерахунок збережено' : `${MV[k][0]}: ${qf(v)} ${m.unit} — збережено`); done();
+    });
+    $('#mt-ed', s.el).onclick = () => { s.close(); materialEdit(m, done); };
+    $('#mt-off', s.el).onclick = async () => {
+      if (m.is_active && !(await confirmBox(`Прибрати «${m.name}» з обліку?`, { ok: 'Прибрати', sub: 'Матеріал зникне зі списку й нагадувань. Історія лишиться, і його можна буде повернути (внизу списку — «Прибрані з обліку»).' }))) return;
+      const { error } = await sb.from('materials').update({ is_active: !m.is_active }).eq('id', m.id);
+      if (error) return toast(errMsg(error), 'bad');
+      s.close(); toast(m.is_active ? 'Прибрано з обліку' : 'Повернуто в облік'); done();
+    };
+  }
+  // новий матеріал або зміни: назва, розділ, одиниця, мінімум, ціна; для нового — скільки є зараз
+  function materialEdit(m, done) {
+    const isNew = !m, ar = m ? m.area : (ls.get('mt.area', 'all') !== 'all' ? ls.get('mt.area') : 'Манікюр');
+    const s = sheet({ title: isNew ? 'Новий матеріал' : 'Змінити: ' + esc(m.name), body: `
+      <label class="lb" for="me-n">Назва</label><input class="inp" id="me-n" maxlength="80" value="${esc(m?.name || '')}" placeholder="Напр.: Рукавички M, База Kodi 15 мл" autofocus>
+      <div class="two"><div><label class="lb" for="me-a">Розділ</label><select class="inp" id="me-a">${[...new Set([...M_AREAS, ar])].map((a) => `<option ${a === ar ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>
+        <div><label class="lb" for="me-u">Рахуємо в</label><input class="inp" id="me-u" list="me-ul" maxlength="12" value="${esc(m?.unit || 'шт')}" title="шт, уп., фл., пара…"><datalist id="me-ul">${M_UNITS.map((x) => `<option value="${x}">`).join('')}</datalist></div></div>
+      <div class="two">${isNew ? `<div><label class="lb" for="me-q">Є зараз</label><input class="inp" type="number" id="me-q" min="0" step="any" inputmode="decimal" placeholder="0"></div>` : ''}
+        <div><label class="lb" for="me-m">Мінімум</label><input class="inp" type="number" id="me-m" min="0" step="any" inputmode="decimal" value="${m?.min_qty ?? ''}" placeholder="не стежити" title="Коли залишиться стільки або менше — «Треба купити» і нагадування в Telegram"></div>
+        ${money$() ? `<div><label class="lb" for="me-p">Ціна за одиницю, ₴</label><input class="inp" type="number" id="me-p" min="0" step="any" inputmode="decimal" value="${m?.price ?? ''}" placeholder="необовʼязково"></div>` : ''}</div>
+      <label class="lb" for="me-o">Примітка</label><input class="inp" id="me-o" maxlength="200" value="${esc(m?.note || '')}" placeholder="Необовʼязково: де купуємо, артикул…">
+      <div class="hint">Мінімум — коли залишиться стільки або менше, матеріал потрапить у «Треба купити», і вранці прийде нагадування в Telegram.</div>`,
+      foot: `<button class="btn" data-x2 title="Закрити, нічого не змінюючи">Скасувати</button><button class="btn pri" id="me-ok" title="Зберегти">${isNew ? 'Додати' : 'Зберегти'}</button>` });
+    $('[data-x2]', s.el).onclick = s.close;
+    $('#me-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
+      const name = $('#me-n', s.el).value.trim(), unit = $('#me-u', s.el).value.trim() || 'шт', mn = $('#me-m', s.el).value.trim(), pr = $('#me-p', s.el)?.value.trim();
+      if (!name) return toast('Вкажіть назву', 'bad');
+      const row = { name, area: $('#me-a', s.el).value, unit, min_qty: mn === '' ? null : Math.max(0, +mn), note: $('#me-o', s.el).value.trim() || null };
+      if ($('#me-p', s.el)) row.price = pr === '' || pr == null ? null : Math.max(0, +pr);
+      if (isNew) {
+        const id = crypto.randomUUID(), q0 = +($('#me-q', s.el).value || 0);
+        const { error } = await sb.from('materials').insert({ id, ...row }); if (error) return toast(errMsg(error), 'bad');
+        if (q0 > 0) { const { error: e2 } = await sb.from('material_moves').insert({ id: crypto.randomUUID(), material_id: id, kind: 'count', qty: q0, note: 'початковий залишок' }); if (e2) toast(errMsg(e2), 'bad'); }
+      } else { const { error } = await sb.from('materials').update(row).eq('id', m.id); if (error) return toast(errMsg(error), 'bad'); }
+      ls.set('mt.area', row.area); s.close(); toast(isNew ? 'Матеріал додано' : 'Збережено'); done();
+    });
+  }
+  // перерахунок (інвентаризація): пройти по полицях, вписати, скільки є, — побачити розбіжності
+  async function stockCount(main) {
+    main.innerHTML = `<div class="pg-h"><h1>Перерахунок</h1><a class="btn sm" href="#/staff/stock" title="Назад до матеріалів">${IC.back} Матеріали</a></div><div id="mc-body"><div class="spin"></div></div>`;
+    const all = await stockLoad();
+    const body = $('#mc-body'); if (!body) return;
+    if (!all) { body.innerHTML = '<div class="card">Щоб вести облік матеріалів, потрібне оновлення бази (update-33).</div>'; return; }
+    const list = all.filter((m) => m.is_active);
+    if (!list.length) { body.innerHTML = '<div class="card mut">Немає матеріалів — спершу додайте їх у «Матеріалах».</div>'; return; }
+    body.innerHTML = `<div class="hint" style="margin-top:0">Пройдіть по полицях і впишіть, скільки є насправді. Порожнє поле — цей матеріал не перераховували (залишок не зміниться).</div>
+      ${byArea(list).map(([a, l]) => `<h3 class="mt">${esc(a)}</h3>${l.map((m) => `<div class="list-row" style="cursor:default;transform:none">
+        <div class="grow" style="min-width:0"><div class="nm ell">${esc(m.name)}</div><div class="sub">за обліком ${qf(m.qty)} ${esc(m.unit)}</div></div>
+        <input class="inp" type="number" min="0" step="any" inputmode="decimal" data-c="${m.id}" placeholder="${qf(m.qty)}" aria-label="Скільки є: ${esc(m.name)}" style="width:96px;text-align:right;min-height:40px">
+        <span class="sm mut" style="width:44px">${esc(m.unit)}</span></div>`).join('')}`).join('')}
+      <div class="row wrap mt" style="gap:8px"><button class="btn pri" id="mc-ok" title="Зберегти: залишки стануть такими, як ви порахували">✅ Зберегти перерахунок</button><span class="sm mut" id="mc-n"></span></div>
+      <div id="mc-res"></div>`;
+    const ins = $$('[data-c]', body), cnt = () => { const n = ins.filter((i) => i.value.trim() !== '').length; $('#mc-n', body).textContent = n ? `заповнено ${n} з ${list.length}` : ''; };
+    ins.forEach((i) => (i.oninput = cnt));
+    $('#mc-ok', body).onclick = (e) => busy(e.currentTarget, async () => {
+      const got = ins.filter((i) => i.value.trim() !== '').map((i) => ({ m: list.find((x) => x.id === i.dataset.c), v: Math.max(0, +i.value) }));
+      if (!got.length) return toast('Впишіть кількість хоча б для одного матеріалу', 'bad');
+      const { error } = await sb.from('material_moves').insert(got.map(({ m, v }) => ({ id: crypto.randomUUID(), material_id: m.id, kind: 'count', qty: v, note: null })));
+      if (error) return toast(errMsg(error), 'bad', 6000);
+      const diff = got.filter(({ m, v }) => Math.abs(v - +m.qty) > 1e-9), lack = diff.reduce((a, { m, v }) => a + (v < +m.qty && m.price != null ? (+m.qty - v) * +m.price : 0), 0);
+      $('#mc-res', body).innerHTML = `<div class="card mt"><h3 style="margin-top:0">✅ Перерахунок збережено: ${got.length} ${plural(got.length, 'матеріал', 'матеріали', 'матеріалів')}</h3>
+        ${diff.length ? `<p class="sm" style="margin:0 0 6px">Розбіжності з обліком:</p>${diff.map(({ m, v }) => `<div class="sm">• <b>${esc(m.name)}</b>: за обліком ${qf(m.qty)}, насправді ${qf(v)} ${esc(m.unit)} <b style="color:var(${v < +m.qty ? '--bad' : '--ok'})">(${v < +m.qty ? '−' : '+'}${qf(Math.abs(v - +m.qty))})</b></div>`).join('')}
+          ${money$() && lack ? `<p class="sm mt">Нестача на суму ≈ <b>${money(lack)}</b> (за цінами закупівлі).</p>` : ''}` : '<p class="sm mut" style="margin:0">Усе збігається з обліком 👍</p>'}
+        <a class="btn mt" href="#/staff/stock" title="До списку матеріалів">До матеріалів</a></div>`;
+      ins.forEach((i) => (i.disabled = true)); e.currentTarget.hidden = true; $('#mc-res', body).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
   /* ================= ПОСЛУГИ ================= */
   async function services(main, arg) {
     const all = S().services, cats = [...new Set(all.map((s) => s.category))];
@@ -937,7 +1117,7 @@ const Admin = (() => {
     const { count: demoN } = await sb.from('appointments').select('id', { count: 'exact', head: true }).eq('demo', true);
     let methods = [...(s.pay_methods || [])];
     // коли бот востаннє надсилав (дати *_sent у settings); ⚠️ — якщо увімкнено, а надсилань давно не було
-    const TGL = { daily: ['daily_sent', 'daily_hour', 2, 'надіслано'], dsum: ['dsum_sent', 'dsum_hour', 2, 'надіслано'], tomorrow: ['tomorrow_sent', 'tomorrow_hour', 2, 'надіслано'], unclosed: ['unclosed_sent', 'unclosed_hour', 2, 'надіслано'], close: ['close_sent', 'close_hour', 2, 'надіслано'], report: ['report_sent', 'report_on', 32, 'автоматично'],
+    const TGL = { daily: ['daily_sent', 'daily_hour', 2, 'надіслано'], dsum: ['dsum_sent', 'dsum_hour', 2, 'надіслано'], tomorrow: ['tomorrow_sent', 'tomorrow_hour', 2, 'надіслано'], unclosed: ['unclosed_sent', 'unclosed_hour', 2, 'надіслано'], stock: ['stock_sent', 'stock_hour', 2, 'перевірка'], close: ['close_sent', 'close_hour', 2, 'надіслано'], report: ['report_sent', 'report_on', 32, 'автоматично'],
       weekly: ['weekly_sent', 'weekly_on', 8, 'автоматично'], backup: ['backup_sent', 'backup_on', 8, 'надіслано'], nudge: ['nudge_sent', 'nudge1_days', 2, 'перевірка'], open: ['open_sent', 'open_day', 0, 'нагадування'] };
     const tgLastTxt = (key, d) => { const [, on, warnD, w] = TGL[key];
       const enabled = key === 'nudge' ? (s.nudge1_days != null || s.nudge2_days != null) : (typeof s[on] === 'boolean' ? s[on] : s[on] != null);
@@ -1000,6 +1180,10 @@ const Admin = (() => {
           <option value="" ${s.dsum_hour == null ? 'selected' : ''}>не надсилати</option>${[18, 19, 20, 21, 22, 23].map((h) => `<option value="${h}" ${+s.dsum_hour === h && s.dsum_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
           <div><label class="lb">&nbsp;</label><button class="btn" id="s-dsn" title="Надіслати підсумок за сьогодні собі в Telegram зараз">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Підсумок зараз</button></div></div>
           <div class="hint">Завершені візити${money$() ? ' і виторг' : ''}, нові записи (скільки онлайн), перенесення, скасування (скільки клієнтом), неявки й незакриті записи — і коротко по кожній майстрині. Поки увімкнені тестові сповіщення, окремим рядком — демо-записи 🧪. Якщо за день нічого не було — підсумок не надсилається.</div></div></details>` : ''}
+        ${'stock_hour' in s ? `<details class="tg-it" data-tg="stock"><summary><div class="grow"><b>Матеріали закінчуються</b>${tgLast('stock')}</div><span class="tg-v" data-tgv></span></summary><div class="tg-b"><div class="two"><div><label class="lb" for="s-sth">Нагадування про матеріали о</label><select class="inp" id="s-sth" title="Раз на день власниці й адміну — які матеріали закінчуються (залишок не більший за мінімум у розділі «Матеріали»)">
+          <option value="" ${s.stock_hour == null ? 'selected' : ''}>не надсилати</option>${[8, 9, 10, 11, 12, 18, 19, 20].map((h) => `<option value="${h}" ${+s.stock_hour === h && s.stock_hour != null ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
+          <div><label class="lb">&nbsp;</label><button class="btn" id="s-stn" title="Надіслати собі в Telegram усе, що зараз закінчується">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Надіслати зараз</button></div></div>
+          <div class="hint">Матеріали, яких лишилось стільки, скільки мінімум, або менше (розділ «Матеріали»). Про кожен — один раз, доки не докупите. Якщо нічого не закінчується — нічого не приходить.</div></div></details>` : ''}
         ${'report_on' in s && money$() ? `<details class="tg-it" data-tg="report"><summary><div class="grow"><b>Щомісячний звіт</b>${tgLast('report')}</div><span class="tg-v" data-tgv></span></summary><div class="tg-b"><div class="two"><div><label class="lb" for="s-ro">Щомісячний звіт у Telegram</label><select class="inp" id="s-ro" title="1 числа о 10:00 власниці й адміну приходить Excel з клієнтками за минулий місяць і цифри (виторг, візити, нові клієнти)">
           <option value="1" ${s.report_on ? 'selected' : ''}>1 числа о 10:00</option><option value="0" ${s.report_on ? '' : 'selected'}>не надсилати</option></select></div>
           <div><label class="lb">&nbsp;</label><button class="btn" id="s-rn" title="Надіслати звіт за цей місяць (з 1 числа по сьогодні) собі в Telegram зараз">${IC.tg.replace('<svg', '<svg width="16" height="16"')} Звіт зараз</button></div></div></div></details>` : ''}
@@ -1056,7 +1240,7 @@ const Admin = (() => {
     // Telegram-рядки: короткий підсумок праворуч (оновлюється одразу при зміні)
     const tgSel = (id, off) => { const e = $(id, main); if (!e) return ['', true]; const t = e.options[e.selectedIndex]?.text || ''; return e.value === '' || e.value === '0' ? [off, true] : [t, false]; };
     const TGV = {
-      daily: () => tgSel('#s-dh', 'вимкнено'), close: () => tgSel('#s-clh', 'вимкнено'), dsum: () => tgSel('#s-dsh', 'вимкнено'), tomorrow: () => tgSel('#s-tmh', 'вимкнено'), unclosed: () => tgSel('#s-unh', 'вимкнено'),
+      daily: () => tgSel('#s-dh', 'вимкнено'), close: () => tgSel('#s-clh', 'вимкнено'), dsum: () => tgSel('#s-dsh', 'вимкнено'), stock: () => tgSel('#s-sth', 'вимкнено'), tomorrow: () => tgSel('#s-tmh', 'вимкнено'), unclosed: () => tgSel('#s-unh', 'вимкнено'),
       report: () => { const [t, o] = tgSel('#s-ro', 'вимкнено'); return [o ? t : '1 числа', o]; },
       weekly: () => { const [t, o] = tgSel('#s-wo', 'вимкнено'); return [o ? t : 'пн 10:00', o]; },
       backup: () => { const [t, o] = tgSel('#s-bko', 'вимкнено'); return [o ? t : 'нд 21:00', o]; },
@@ -1098,7 +1282,7 @@ const Admin = (() => {
       const { data, error } = await sb.rpc('open_send_now'); if (error) return toast(errMsg(error), 'bad', 5000); tgNow('open');
       toast(data ? `Надіслано: ${data} ${plural(data, 'повідомлення', 'повідомлення', 'повідомлень')}` : 'Усі вже відкрили графік (або ніхто не підключив бота)', data ? 'ok' : '', 5000);
     });
-    [['#s-tmn', 'tomorrow_send_now', 'Записи на завтра прийдуть у ваш Telegram за кілька секунд'], ['#s-unn', 'unclosed_send_now', 'Список незакритих записів прийде у ваш Telegram за кілька секунд']].forEach(([id, fn, ok]) => {
+    [['#s-tmn', 'tomorrow_send_now', 'Записи на завтра прийдуть у ваш Telegram за кілька секунд'], ['#s-unn', 'unclosed_send_now', 'Список незакритих записів прийде у ваш Telegram за кілька секунд'], ['#s-stn', 'stock_send_now', 'Список того, що закінчується, прийде у ваш Telegram за кілька секунд']].forEach(([id, fn, ok]) => {
       const b = $(id, main); if (b) b.onclick = (e) => busy(e.currentTarget, async () => { const { error } = await sb.rpc(fn); if (error) return toast(errMsg(error), 'bad', 6000); toast(ok, 'ok', 4500); }); });
     const dsn = $('#s-dsn', main); if (dsn) dsn.onclick = (e) => busy(e.currentTarget, async () => {
       const { error } = await sb.rpc('dsum_send_now'); if (error) return toast(errMsg(error), 'bad', 6000);
@@ -1130,11 +1314,12 @@ const Admin = (() => {
       if ($('#s-dsh', main)) row.dsum_hour = $('#s-dsh', main).value === '' ? null : +$('#s-dsh', main).value;
       if ($('#s-tmh', main)) row.tomorrow_hour = $('#s-tmh', main).value === '' ? null : +$('#s-tmh', main).value;
       if ($('#s-unh', main)) row.unclosed_hour = $('#s-unh', main).value === '' ? null : +$('#s-unh', main).value;
+      if ($('#s-sth', main)) row.stock_hour = $('#s-sth', main).value === '' ? null : +$('#s-sth', main).value;
       if (toMin(row.close_time) <= toMin(row.open_time)) return toast('Час закриття має бути пізніше за відкриття', 'bad');
       const { error } = await sb.from('settings').update(row).eq('id', 1); if (error) return toast(errMsg(error), 'bad');
       await Staff.reload(); if (!quiet) toast('Налаштування збережено'); return true;
     })) { sDirty.reset(); const st = $('#s-auto', main); if (st) st.textContent = (quiet ? '✓ Збережено автоматично о ' : '✓ Збережено о ') + new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }).format(new Date()); } };
   }
 
-  return { dash, earn, salary, services, team, settings };
+  return { dash, earn, salary, stock, services, team, settings };
 })();
