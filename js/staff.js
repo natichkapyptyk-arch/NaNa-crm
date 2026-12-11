@@ -123,7 +123,7 @@ const Staff = (() => {
     ['sched', 'Графік', IC.clock, true],
     ['dash', 'Дашборд', IC.chart, seesMoney()],
     ['earn', 'Мій заробіток', IC.wallet, S.me.is_bookable || !isBoss()],
-    ['salary', 'Зарплата', IC.cash, seesMoney()],
+    ['salary', 'Зарплата', IC.cash, isOwner()],   // лише власниці (Наталія й Анастасія); інші — «Мій заробіток»
     ['services', 'Послуги', IC.list, isBoss()],
     ['team', isBoss() ? 'Персонал' : 'Моя картка', IC.user, true],
     ['settings', 'Налаштування', IC.gear, isBoss()],

@@ -15,7 +15,7 @@
 
 ## Як вносити зміни (порядок)
 1. `git pull origin main` (з репозиторієм працює ще співавтор `PachoErerra`).
-2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612111354`, ставити дату-час: РРРРММДДГГХХ).
+2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612111358`, ставити дату-час: РРРРММДДГГХХ).
 3. Додати рядок у `docs/notes.md` (дата + що змінено).
 4. Коміт українською одразу в `main`, push. Перевірити, що сайт оновився: `curl -s https://nana-studio.pages.dev/ | grep <нова версія>`.
    Push з Mac власниці — по SSH ключем доступу лише до цього репозиторію (GitHub → Settings → Deploy keys, з правом запису; файл `~/.ssh/nana_crm_deploy`). У новому клоні: `git remote set-url origin git@github.com:natichkapyptyk-arch/nana-crm.git` і `git config core.sshCommand "ssh -i ~/.ssh/nana_crm_deploy -o IdentitiesOnly=yes"`.

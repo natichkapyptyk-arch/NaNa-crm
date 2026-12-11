@@ -448,7 +448,7 @@ const Admin = (() => {
       </tbody></table></div></div>`;
   }
 
-  /* ================= ЗАРПЛАТА — заробіток кожного співробітника (лише хто бачить гроші) ================= */
+  /* ================= ЗАРПЛАТА — заробіток кожного співробітника (лише власниці) ================= */
   async function salary(main, arg) {
     if (arg) { const p = Staff.byId(arg); if (p) return earnView(main, p, 'salary'); }
     const st = periodState('salary');
