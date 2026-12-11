@@ -123,12 +123,13 @@ const Staff = (() => {
     ['sched', 'Графік', IC.clock, true],
     ['dash', 'Дашборд', IC.chart, seesMoney()],
     ['earn', 'Мій заробіток', IC.wallet, S.me.is_bookable || !isBoss()],
+    ['salary', 'Зарплата', IC.cash, seesMoney()],
     ['services', 'Послуги', IC.list, isBoss()],
     ['team', isBoss() ? 'Персонал' : 'Моя картка', IC.user, true],
     ['settings', 'Налаштування', IC.gear, isBoss()],
   ].filter((x) => x[3]);
   const TIPS = { cal: 'Записи на день по майстрах', clients: 'База клієнтів, історія, застарілі', sched: 'Години роботи, вихідні, закритий час', dash: 'Гроші, статистика, транзакції',
-    earn: 'Мій відсоток і заробіток за період', services: 'Послуги, ціни, тривалість', team: 'Картки співробітників', settings: 'Налаштування салону і запису' };
+    earn: 'Мій відсоток і заробіток за період', salary: 'Заробіток кожного співробітника за період', services: 'Послуги, ціни, тривалість', team: 'Картки співробітників', settings: 'Налаштування салону і запису' };
   function shell(page) {
     if (!$('#st-main')) {
       app().innerHTML = `<div class="st-top"><a class="brand" href="#/staff/cal" title="Календар — головна сторінка"><img src="img/banana-t.png" alt=""><b>NaNa</b></a>
@@ -188,7 +189,7 @@ const Staff = (() => {
     }
     if (!S.me) { await sb.auth.signOut({ scope: 'local' }); return loginPage('Цей акаунт не має доступу до програми салону.'); }
     const [page, arg] = (sub || 'cal').split('/');
-    const pages = { cal: pCal, clients: pClients, sched: pSched, dash: Admin.dash, earn: Admin.earn, services: Admin.services, team: Admin.team, settings: Admin.settings };
+    const pages = { cal: pCal, clients: pClients, sched: pSched, dash: Admin.dash, earn: Admin.earn, salary: Admin.salary, services: Admin.services, team: Admin.team, settings: Admin.settings };
     const allowed = NAV().map((x) => x[0]);
     const p = allowed.includes(page) ? page : 'cal';
     if (p !== 'cal' && S.calFull) { S.calFull = false; document.body.classList.remove('cal-full'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }

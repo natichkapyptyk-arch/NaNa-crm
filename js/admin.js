@@ -416,10 +416,14 @@ const Admin = (() => {
   }
 
   /* ================= МІЙ ЗАРОБІТОК ================= */
-  async function earn(main) {
-    const me = S().me, st = periodState('earn');
-    const pb = periodBar('earn', st, () => earn(main));
-    main.innerHTML = `<div class="pg-h"><h1>Мій заробіток</h1></div>${pb.html}<div id="e-body"><div class="spin"></div></div>`; pb.bind(main);
+  async function earn(main) { return earnView(main, S().me, 'earn'); }
+  // заробіток однієї людини: свій («Мій заробіток») або співробітника (з «Зарплати», key = 'salary')
+  async function earnView(main, me, key) {
+    const own = key === 'earn', st = periodState(key);
+    const L = own ? { h: 'Мій заробіток', pct: 'Мій відсоток', rev: 'Виторг з моїх послуг', fut: 'для мене', list: 'Мої оплачені візити', th: 'Мені' }
+      : { h: 'Заробіток', pct: 'Відсоток', rev: 'Виторг з послуг', fut: 'до виплати', list: 'Оплачені візити', th: 'До виплати' };
+    const pb = periodBar(key, st, () => earnView(main, me, key));
+    main.innerHTML = `<div class="pg-h">${own ? '' : `<a class="btn ico" href="#/staff/salary" title="Назад до списку «Зарплата»">${IC.back}</a>`}<h1>${own ? L.h : esc(fullName(me))}</h1></div>${pb.html}<div id="e-body"><div class="spin"></div></div>`; pb.bind(main);
     const [f, t] = tsRange(st.from, st.to);
     const [pays, ap] = await Promise.all([
       qAll(() => sb.from('payments').select('amount,method,commission,commission_pct,paid_at,appointments(service_id,clients(name))').eq('staff_id', me.id).gte('paid_at', f).lt('paid_at', t).order('paid_at', { ascending: false })),
@@ -427,20 +431,49 @@ const Admin = (() => {
     const rev = pays.reduce((a, p) => a + +p.amount, 0), my = pays.reduce((a, p) => a + +p.commission, 0);
     const fut = ap.filter((a) => a.status === 'booked' && Date.parse(a.starts_at) > nowMs());
     const pctNow = Staff.payPct(me.id);
-    $('#e-body').innerHTML = `<div class="kpis">
-      <div class="kpi main"><div class="l">Мій заробіток</div><div class="v">${money(my)}</div></div>
-      <div class="kpi"><div class="l">Мій відсоток</div><div class="v">${num(pctNow)}%</div><div class="d mut">від чеку · встановлює власниця</div></div>
-      <div class="kpi"><div class="l">Виторг з моїх послуг</div><div class="v">${money(rev)}</div></div>
+    const eb = $('#e-body'); if (!eb) return;
+    eb.innerHTML = `<div class="kpis">
+      <div class="kpi main"><div class="l">${L.h}</div><div class="v">${money(my)}</div></div>
+      <div class="kpi"><div class="l">${L.pct}</div><div class="v">${num(pctNow)}%</div><div class="d mut">${own ? 'від чеку · встановлює власниця' : `від чеку · змінити — <a href="#/staff/team/${me.id}" title="Картка співробітника">у картці</a>`}</div></div>
+      <div class="kpi"><div class="l">${L.rev}</div><div class="v">${money(rev)}</div></div>
       <div class="kpi"><div class="l">Візитів</div><div class="v">${pays.length}</div></div>
-      <div class="kpi"><div class="l">Ще заплановано</div><div class="v">${fut.length}</div><div class="d mut">≈ ${money(fut.reduce((s, a) => s + +a.price, 0) * pctNow / 100)} для мене</div></div></div>
+      <div class="kpi"><div class="l">Ще заплановано</div><div class="v">${fut.length}</div><div class="d mut">≈ ${money(fut.reduce((s, a) => s + +a.price, 0) * pctNow / 100)} ${L.fut}</div></div></div>
       ${(() => { const ct = {}; pays.forEach((p) => { const c = Staff.svcById(one(p.appointments)?.service_id)?.category || 'Інше'; ct[c] = ct[c] || { n: 0, r: 0, m: 0 }; ct[c].n++; ct[c].r += +p.amount; ct[c].m += +p.commission; });
         const l = Object.entries(ct).sort((a, b) => b[1].m - a[1].m), mx = Math.max(1, ...l.map((x) => x[1].m));
         return l.length ? `<div class="card mt"><h3>За категоріями</h3>${l.map(([c, x]) => `<div class="hbar"><div class="t"><span class="ell">${esc(c)} <span class="mut">· ${x.n} ${plural(x.n, 'візит', 'візити', 'візитів')} · чеки ${money(x.r)}</span></span><span class="nw b">${money(x.m)}</span></div><div class="tr"><i class="y" style="width:${(x.m / mx) * 100}%"></i></div></div>`).join('')}<div class="hint">Праворуч — заробіток за категорією.</div></div>` : ''; })()}
-      <div class="card mt"><h3>Мої оплачені візити</h3>
+      <div class="card mt"><h3>${L.list}</h3>
       <div class="m-list">${pays.map((p) => { const a = one(p.appointments); return `<div class="m-row"><div class="grow"><div class="b sm ell">${esc(Staff.svcById(a?.service_id)?.name || '')}</div><div class="xs mut">${esc(fmtDay(dayOf(p.paid_at), { day: 'numeric', month: 'short' }))} · ${esc(one(a?.clients)?.name || '')} · чек ${money(p.amount)}</div></div><div class="r b">${money(p.commission)}</div></div>`; }).join('') || '<div class="mut">Ще немає оплат за цей період</div>'}</div>
-      <div class="tbl-wrap d-only"><table class="tbl"><thead><tr><th>Дата</th><th>Клієнт</th><th>Послуга</th><th class="r">Чек</th><th class="r">%</th><th class="r">Мені</th></tr></thead><tbody>
+      <div class="tbl-wrap d-only"><table class="tbl"><thead><tr><th>Дата</th><th>Клієнт</th><th>Послуга</th><th class="r">Чек</th><th class="r">%</th><th class="r">${L.th}</th></tr></thead><tbody>
       ${pays.map((p) => { const a = one(p.appointments); return `<tr><td class="nw">${esc(fmtDay(dayOf(p.paid_at), { day: 'numeric', month: 'short' }))}</td><td>${esc(one(a?.clients)?.name || '')}</td><td>${esc(Staff.svcById(a?.service_id)?.name || '')}</td><td class="r">${money(p.amount)}</td><td class="r">${num(p.commission_pct)}%</td><td class="r b">${money(p.commission)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="mut">Ще немає оплат за цей період</td></tr>'}
       </tbody></table></div></div>`;
+  }
+
+  /* ================= ЗАРПЛАТА — заробіток кожного співробітника (лише хто бачить гроші) ================= */
+  async function salary(main, arg) {
+    if (arg) { const p = Staff.byId(arg); if (p) return earnView(main, p, 'salary'); }
+    const st = periodState('salary');
+    const pb = periodBar('salary', st, () => salary(main));
+    main.innerHTML = `<div class="pg-h"><h1>Зарплата</h1></div>${pb.html}<div id="sl-body"><div class="spin"></div></div>`; pb.bind(main);
+    const [f, t] = tsRange(st.from, st.to);
+    const pays = await qAll(() => sb.from('payments').select('staff_id,amount,commission').gte('paid_at', f).lt('paid_at', t));
+    const body = $('#sl-body'); if (!body) return;
+    const by = {};
+    pays.forEach((p) => { const x = (by[p.staff_id] = by[p.staff_id] || { n: 0, r: 0, c: 0 }); x.n++; x.r += +p.amount; x.c += +p.commission; });
+    // усі, хто працює, і ті, хто вже не працює, але мав оплати за цей період
+    const rows = S().staff.filter((p) => p.is_active || by[p.id]).map((p) => ({ p, ...(by[p.id] || { n: 0, r: 0, c: 0 }) }))
+      .sort((a, b) => b.c - a.c || b.r - a.r || fullName(a.p).localeCompare(fullName(b.p), 'uk'));
+    const tot = rows.reduce((a, x) => ({ n: a.n + x.n, r: a.r + x.r, c: a.c + x.c }), { n: 0, r: 0, c: 0 });
+    body.innerHTML = `<div class="kpis">
+        <div class="kpi main"><div class="l">Разом до виплати</div><div class="v">${money(tot.c)}</div></div>
+        <div class="kpi"><div class="l">Виторг з послуг</div><div class="v">${money(tot.r)}</div></div>
+        <div class="kpi"><div class="l">Оплачених візитів</div><div class="v">${tot.n}</div></div></div>
+      <h3 class="mt">Співробітники</h3>
+      ${rows.map((x) => { const pct = Staff.payPct(x.p.id);
+        return `<a class="list-row ${x.p.is_active ? '' : 'off'}" href="#/staff/salary/${x.p.id}" style="text-decoration:none;color:inherit" title="Відкрити заробіток: ${esc(fullName(x.p))}">${avatar(x.p, 's')}
+          <div class="grow" style="min-width:0"><div class="nm ell">${esc(fullName(x.p))}${x.p.is_active ? '' : ' <span class="pill cancel">не працює</span>'}</div>
+          <div class="sub">${ROLE[x.p.role] || ''}${pct || x.p.is_bookable ? ' · ' + num(pct) + '%' : ''} · ${x.n} ${plural(x.n, 'візит', 'візити', 'візитів')}${x.n ? ' · чеки ' + money(x.r) : ''}</div></div>
+          <div class="b nw">${money(x.c)}</div></a>`; }).join('') || '<div class="card mut">Немає співробітників</div>'}
+      <div class="hint">Заробіток — відсоток від кожної оплати за обраний період (як «До виплати майстрам» у Дашборді). Натисніть на людину, щоб побачити всі її оплати.</div>`;
   }
 
   /* ================= ПОСЛУГИ ================= */
@@ -998,5 +1031,5 @@ const Admin = (() => {
     })) { sDirty.reset(); const st = $('#s-auto', main); if (st) st.textContent = (quiet ? '✓ Збережено автоматично о ' : '✓ Збережено о ') + new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }).format(new Date()); } };
   }
 
-  return { dash, earn, services, team, settings };
+  return { dash, earn, salary, services, team, settings };
 })();
