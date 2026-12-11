@@ -31,6 +31,7 @@ drop index if exists salary_payouts_week;
 drop index if exists salary_payouts_staff;
 create index if not exists salary_payouts_period on salary_payouts (period_from, period_to);
 create index if not exists salary_payouts_staff_period on salary_payouts (staff_id, period_from);
+alter table salary_payouts enable row level security;   -- уже ввімкнено з update-31; рядок — щоб Supabase не попереджав
 
 -- журнал змін: виплата «за 11.12.2026» або «за 07.12.2026 – 13.12.2026»
 create or replace function trg_audit() returns trigger language plpgsql security definer set search_path = public as $$
