@@ -125,7 +125,7 @@ const Staff = (() => {
     ['earn', 'Мій заробіток', IC.wallet, S.me.is_bookable || !isBoss()],
     ['salary', 'Зарплата', IC.cash, isOwner()],   // лише власниці (Наталія й Анастасія); інші — «Мій заробіток»
     ['services', 'Послуги', IC.list, isBoss()],
-    ['stock', 'Матеріали', IC.box, isBoss()],
+    ['stock', 'Матеріали', IC.box, isBoss() && !!S.settings && 'stock_hour' in S.settings],   // відкладено (11.12.2026): зʼявиться саме, коли запустять update-33
     ['team', isBoss() ? 'Персонал' : 'Моя картка', IC.user, true],
     ['settings', 'Налаштування', IC.gear, isBoss()],
   ].filter((x) => x[3]);
