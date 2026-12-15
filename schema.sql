@@ -1601,6 +1601,8 @@ declare
   f timestamptz := d::timestamp at time zone 'Europe/Kyiv'; t timestamptz := (d + 1)::timestamp at time zone 'Europe/Kyiv';
   n_new int; n_online int; n_cancel int; n_ccl int; n_move int; n_done int; n_noshow int; n_open int; rev numeric;
   dn int; dc int; dm int; demo_on boolean; txt text; per text;
+  wd text[] := array['понеділок', 'вівторок', 'середу', 'четвер', 'пʼятницю', 'суботу', 'неділю'];   -- «за …»
+  since timestamptz; late text; eve text;
 begin
   -- нові записи (візити), створені сьогодні
   select count(distinct a.visit_id), count(distinct a.visit_id) filter (where v.source = 'online') into n_new, n_online
@@ -1616,9 +1618,22 @@ begin
          count(*) filter (where a.status = 'booked' and a.ends_at < now())
     into n_done, n_noshow, n_open
     from appointments a where not a.demo and a.starts_at >= f and a.starts_at < t;
-  select coalesce(sum(p.amount), 0) into rev from payments p join appointments a on a.id = p.appointment_id where not a.demo and p.paid_at >= f and p.paid_at < t;
+  -- гроші — за візити саме цього дня (update-34), а не все, що сьогодні внесли в програму
+  select coalesce(sum(p.amount), 0) into rev from payments p join appointments a on a.id = p.appointment_id where not a.demo and a.starts_at >= f and a.starts_at < t;
+  -- закрито сьогодні за минулі дні — окремо, по днях візиту; eve — закрито вчора вже після вчорашнього підсумку (інакше ці гроші не потрапили б у жоден)
+  select coalesce(demo_notify, true), case when dsum_hour is null then f else ((d - 1)::timestamp + make_interval(hours => dsum_hour)) at time zone 'Europe/Kyiv' end
+    into demo_on, since from settings where id = 1;
+  select string_agg(x.line, E'\n' order by x.day) filter (where not x.ev), string_agg(x.line, E'\n' order by x.day) filter (where x.ev)
+    into late, eve
+    from (select g.day, g.ev, '• за ' || wd[extract(isodow from g.day)::int] || ', ' || to_char(g.day, 'DD.MM') || ': '
+                 || case when p_money then replace(trim(to_char(g.s, 'FM999G999G990')), ',', ' ') || ' ₴ · ' else '' end
+                 || 'візитів ' || g.n || ' (' || g.who || ')' as line
+            from (select (a.starts_at at time zone 'Europe/Kyiv')::date as day, p.paid_at < f as ev, count(distinct a.client_id) as n, sum(p.amount) as s,
+                         string_agg(distinct m.first_name, ', ') as who
+                    from payments p join appointments a on a.id = p.appointment_id join staff m on m.id = a.staff_id
+                   where not a.demo and a.starts_at < f and p.paid_at >= since and p.paid_at < t
+                   group by 1, 2) g) x;
   -- тестові (демо) — поки увімкнені тестові сповіщення
-  select coalesce(demo_notify, true) into demo_on from settings where id = 1;
   dn := 0; dc := 0; dm := 0;
   if demo_on then
     select count(distinct n.appointment_id) filter (where n.kind = 'new'), count(distinct n.appointment_id) filter (where n.kind = 'cancel'),
@@ -1627,9 +1642,9 @@ begin
       from notifications n join appointments a on a.id = n.appointment_id where a.demo and n.created_at >= f and n.created_at < t;
   end if;
   -- за день нічого не було — порожньо (автоматичний підсумок тоді не надсилається)
-  if n_new + n_cancel + n_move + n_done + n_noshow + n_open = 0 and rev = 0 and dn + dc + dm = 0 then return ''; end if;
+  if n_new + n_cancel + n_move + n_done + n_noshow + n_open = 0 and rev = 0 and dn + dc + dm = 0 and late is null and eve is null then return ''; end if;
   txt := '📋 <b>Підсумок дня, ' || to_char(d, 'DD.MM') || '</b>'
-    || E'\n✅ Завершено візитів: ' || n_done || case when p_money then ' · 💰 ' || replace(trim(to_char(rev, 'FM999G999G990')), ',', ' ') || ' ₴' else '' end
+    || E'\n✅ Завершено візитів: ' || n_done || case when p_money then E'\n💰 За ' || wd[extract(isodow from d)::int] || ': ' || replace(trim(to_char(rev, 'FM999G999G990')), ',', ' ') || ' ₴' else '' end
     || E'\n🆕 Нових записів: ' || n_new || case when n_online > 0 then ' (онлайн ' || n_online || ')' else '' end
     || E'\n🔁 Перенесено: ' || n_move
     || E'\n❌ Скасовано: ' || n_cancel || case when n_ccl > 0 then ' (клієнтом ' || n_ccl || ')' else '' end
@@ -1646,6 +1661,8 @@ begin
     ) x on true
    where m.is_active and not m.demo and (x.done + x.canc + x.mv) > 0;
   if per is not null then txt := txt || E'\n\n' || per; end if;
+  if late is not null then txt := txt || E'\n\n🕓 <b>Закрито сьогодні за минулі дні</b>' || case when p_money then ' (окремо, не входить у суму за ' || wd[extract(isodow from d)::int] || ')' else '' end || E':\n' || late; end if;
+  if eve is not null then txt := txt || E'\n\n🌙 <b>Закрито вчора вже після звіту</b>:\n' || eve; end if;
   if dn + dc + dm > 0 then txt := txt || E'\n\n🧪 Тестові (демо): нових ' || dn || ', скасовано ' || dc || ', перенесено ' || dm; end if;
   return txt;
 end $$;
