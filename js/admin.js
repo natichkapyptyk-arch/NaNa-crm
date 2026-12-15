@@ -762,22 +762,45 @@ const Admin = (() => {
   }
 
   /* ================= ПОСЛУГИ ================= */
+  // пошук послуг: усі слова мають збігтися (у будь-якому порядку) з назвою, підгрупою або іменем майстра; апострофи й великі літери не важливі
+  const svcNorm = (t) => String(t || '').toLowerCase().replace(/[ʼ'’`´]/g, '').replace(/\s+/g, ' ').trim();
+  function svcFind(list, q) {
+    const w = svcNorm(q).split(' ').filter(Boolean); if (!w.length) return list;
+    const find = (cat) => list.filter((s) => { const who = S().ms.filter((x) => x.service_id === s.id && x.is_active).map((x) => Staff.byId(x.staff_id)?.first_name);
+      const h = svcNorm([s.name, s.subgroup, cat ? s.category : '', ...who].join(' ')); return w.every((x) => h.includes(x)); });
+    const l = find(false); return l.length ? l : find(true);   // категорія — лише якщо інакше нічого немає (інакше «лам» показує всю «Брови та ламі вій»)
+  }
   async function services(main, arg) {
-    const all = S().services, cats = [...new Set(all.map((s) => s.category))];
-    S().svcCat = S().svcCat ?? ''; S().svcOff = S().svcOff ?? false;
-    const list = all.filter((s) => (!S().svcCat || s.category === S().svcCat) && (S().svcOff || s.is_active));
-    main.innerHTML = `<div class="pg-h"><h1>Послуги</h1><button class="btn pri" id="sv-new" title="Додати нову послугу">${IC.plus} Послуга</button></div>
-      <div class="chips scroll mb"><button class="chip ${!S().svcCat ? 'on' : ''}" data-c="" title="Усі категорії">Усі <span class="n">${all.filter((s) => s.is_active).length}</span></button>${cats.map((c) => `<button class="chip ${S().svcCat === c ? 'on' : ''}" data-c="${esc(c)}" title="Категорія ${esc(c)}">${esc(c)} <span class="n">${all.filter((s) => s.category === c && s.is_active).length}</span></button>`).join('')}
+    S().svcQ = S().svcQ ?? ''; S().svcCat = S().svcCat ?? ''; S().svcOff = S().svcOff ?? false;
+    main.innerHTML = `<div class="pg-h sv-h"><h1>Послуги</h1>
+      <div class="search">${IC.search}<input class="inp" id="sv-q" placeholder="Пошук послуги" aria-label="Пошук послуги" title="Шукає в усіх категоріях: за назвою, категорією або імʼям майстра" autocomplete="off" value="${esc(S().svcQ)}"></div>
+      <button class="btn pri" id="sv-new" title="Додати нову послугу">${IC.plus} Послуга</button></div><div id="sv-list"></div>`;
+    $('#sv-new', main).onclick = () => serviceSheet(null, () => services(main));
+    $('#sv-q', main).oninput = (e) => {
+      const was = svcNorm(S().svcQ), q = svcNorm(e.target.value); S().svcQ = e.target.value;
+      if (q && !was) { S().svcPrev = S().svcCat; S().svcCat = ''; }   // почали шукати — дивимось у всіх категоріях
+      if (!q && was) S().svcCat = S().services.some((x) => x.category === S().svcPrev) ? S().svcPrev : '';   // стерли — повертаємо категорію, що була
+      servicesList(main);
+    };
+    servicesList(main);
+  }
+  function servicesList(main) {   // лише список і категорії — поле пошуку не перемальовується, курсор лишається в ньому
+    const box = $('#sv-list', main), q = svcNorm(S().svcQ), all = svcFind(S().services, q), cats = [...new Set(S().services.map((s) => s.category))];
+    const inCat = all.filter((s) => !S().svcCat || s.category === S().svcCat), list = inCat.filter((s) => S().svcOff || s.is_active);
+    const hid = q ? inCat.length - list.length : 0;   // збіги серед вимкнених
+    box.innerHTML = `<div class="chips scroll mb"><button class="chip ${!S().svcCat ? 'on' : ''}" data-c="" title="Усі категорії">Усі <span class="n">${all.filter((s) => s.is_active).length}</span></button>${cats.map((c) => `<button class="chip ${S().svcCat === c ? 'on' : ''}" data-c="${esc(c)}" title="Категорія ${esc(c)}">${esc(c)} <span class="n">${all.filter((s) => s.category === c && s.is_active).length}</span></button>`).join('')}
         <label class="chip" title="Показати також вимкнені послуги"><input type="checkbox" id="sv-off" ${S().svcOff ? 'checked' : ''} style="accent-color:var(--gr)"> вимкнені</label></div>
       ${cats.filter((c) => !S().svcCat || c === S().svcCat).map((c) => { const l = list.filter((s) => s.category === c); if (!l.length) return '';
         return `<div class="s-cat">${esc(c)}<button class="btn ghost sm s-rc" data-rc="${esc(c)}" title="Перейменувати категорію «${esc(c)}»">✎ Перейменувати</button></div>` + l.map((s, i) => { const sub = s.subgroup && s.subgroup !== l[i - 1]?.subgroup ? `<div class="s-sub">${esc(s.subgroup)}</div>` : ''; const ms = S().ms.filter((x) => x.service_id === s.id && x.is_active); const prices = ms.map((x) => +x.price);
           const pf = hasMsFrom() ? ms.some((x) => x.price_from) : s.price_from;
           const pr = (pf ? 'від ' : '') + (prices.length ? (Math.min(...prices) === Math.max(...prices) ? money(prices[0]) : money(Math.min(...prices)) + '–' + money(Math.max(...prices))) : money(s.price));
           return sub + `<div class="list-row ${s.is_active ? '' : 'off'}" data-s="${s.id}" title="Редагувати послугу: ціни, тривалість, хто виконує, фото">${(s.photos || [])[0] ? `<span class="s-ph" style="width:46px;height:46px;cursor:pointer"><img src="${esc(s.photos[0])}" alt="" loading="lazy"></span>` : '<span class="s-ph" style="width:46px;height:46px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mut)" title="Немає фото — додайте в редагуванні">📷</span>'}<div class="grow"><div class="nm">${esc(s.name)} ${s.is_addon ? '<span class="pill i" title="Клієнт додає до основної послуги одним дотиком">+ додатково</span>' : ''}${s.is_active ? '' : '<span class="pill g">вимкнено</span>'}</div>
-            <div class="sub">${(() => { const ds = ms.length ? ms.map((x) => +(x.dur || s.dur)) : [+s.dur]; const lo = Math.min(...ds), hi = Math.max(...ds); return lo === hi ? durTxt(lo) : durTxt(lo) + ' – ' + durTxt(hi); })()} · ${ms.length ? ms.map((x) => esc(Staff.byId(x.staff_id)?.first_name || '')).join(', ') : '<span style="color:var(--bad)">немає майстра — клієнти не бачать</span>'}</div></div><div class="b nw">${pr}</div></div>`; }).join(''); }).join('')}`;
-    $$('[data-c]', main).forEach((b) => (b.onclick = () => { S().svcCat = b.dataset.c; services(main); }));
-    $('#sv-off').onchange = (e) => { S().svcOff = e.target.checked; services(main); };
-    $('#sv-new').onclick = () => serviceSheet(null, () => services(main));
+            <div class="sub">${(() => { const ds = ms.length ? ms.map((x) => +(x.dur || s.dur)) : [+s.dur]; const lo = Math.min(...ds), hi = Math.max(...ds); return lo === hi ? durTxt(lo) : durTxt(lo) + ' – ' + durTxt(hi); })()} · ${ms.length ? ms.map((x) => esc(Staff.byId(x.staff_id)?.first_name || '')).join(', ') : '<span style="color:var(--bad)">немає майстра — клієнти не бачать</span>'}</div></div><div class="b nw">${pr}</div></div>`; }).join(''); }).join('')}
+      ${q && !list.length ? `<div class="empty"><div class="big">🔍</div>${S().svcCat && all.some((s) => S().svcOff || s.is_active) ? `У категорії «${esc(S().svcCat)}» такого немає — натисніть «Усі»` : 'Послуг не знайдено'}</div>` : ''}
+      ${hid ? `<div class="mt" style="text-align:center"><button class="btn sm" id="sv-hid" title="Показати також вимкнені послуги">Ще ${hid} серед вимкнених — показати</button></div>` : ''}`;
+    $$('[data-c]', box).forEach((b) => (b.onclick = () => { S().svcCat = S().svcPrev = b.dataset.c; servicesList(main); }));
+    $('#sv-off', box).onchange = (e) => { S().svcOff = e.target.checked; servicesList(main); };
+    const hb = $('#sv-hid', box); if (hb) hb.onclick = () => { S().svcOff = true; servicesList(main); };
     $$('[data-s]', main).forEach((r) => (r.onclick = () => serviceSheet(r.dataset.s, () => services(main))));
     $$('[data-rc]', main).forEach((b) => (b.onclick = () => renameCat(b.dataset.rc, () => services(main))));
   }
@@ -800,6 +823,7 @@ const Admin = (() => {
       const { error } = await sb.from('services').update({ category: v }).eq('category', old);
       if (error) return toast(errMsg(error), 'bad');
       if (S().svcCat === old) S().svcCat = v;
+      if (S().svcPrev === old) S().svcPrev = v;
       await Staff.reload(); s.close(); toast(cats.includes(v) ? `Послуги перенесено в «${v}»` : 'Категорію перейменовано'); done();
     });
   }

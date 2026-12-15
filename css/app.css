@@ -326,6 +326,10 @@ h3{font-size:16px}
 }
 .pg-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .pg-h h1{flex:1;min-width:160px;margin:0;color:var(--hd)}
+/* «Послуги»: пошук поруч із заголовком; на телефоні — окремим рядком під ним */
+.sv-h h1{flex:none;min-width:0}
+.sv-h .search{flex:1;max-width:420px;margin:0 auto 0 8px}
+@media (max-width:620px){.sv-h h1{flex:1} .sv-h .search{order:3;flex:1 0 100%;max-width:none;margin:0}}
 
 /* календар */
 .cal-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
