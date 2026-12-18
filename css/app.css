@@ -394,6 +394,8 @@ a.cal-head.lnk{color:inherit;text-decoration:none;cursor:pointer;transition:back
 .kpi .v{font-size:24px;font-weight:800;margin-top:3px;letter-spacing:-.01em}
 .kpi .d{font-size:12px;margin-top:3px;font-weight:700}
 .kpi .d.up{color:var(--ok)} .kpi .d.dn{color:var(--bad)}
+.kgs{grid-template-columns:1fr 1fr} .kgr{margin-top:12px} .kpi.grp .l{font-size:15px;color:var(--hd)} .kpi.grp .l::after{content:" ▾";opacity:.7} .kpi.grp.on .l::after{content:" ▴"} .kpi.grp .v{font-size:26px} .kpi.grp .gs{font-size:13px;font-weight:700;color:var(--mut);letter-spacing:0}
+.kpi.grp.on{background:var(--yels);box-shadow:0 0 0 1px var(--kpih),var(--sh)}
 .kpi.main{background:var(--gr);color:#fff;border-color:var(--kpib)}
 .kpi.main .l{color:#D9D9D0} .kpi.main .v{color:var(--yel)}
 .kpi.click{cursor:pointer;transition:all .12s} .kpi.click:hover{border-color:var(--kpih);transform:translateY(-1px)}

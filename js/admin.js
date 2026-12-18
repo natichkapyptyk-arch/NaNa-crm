@@ -120,6 +120,7 @@ const Admin = (() => {
   }
 
   /* ================= ДАШБОРД ================= */
+  let dashGrp = '';   // яка група плиток відкрита: '' / 'fin' / 'cl' — не згортається при зміні періоду
   async function dash(main) {
     const st = periodState('dash');
     const pb = periodBar('dash', st, () => dash(main));
@@ -238,25 +239,35 @@ const Admin = (() => {
     const hrs = {}; live.forEach((a) => { const h = Math.floor(kParts(a.starts_at).min / 60); hrs[h] = (hrs[h] || 0) + 1; });
     const peak = Object.entries(hrs).sort((a, b) => b[1] - a[1])[0];
 
-    body.innerHTML = `<div class="kpis">
+    // плитки зібрані у дві групи: «Фінанси» і «Клієнти»; натиск на групу показує її плитки під нею. Те, що потребує уваги всередині, видно й на закритій групі
+    const prof = rev - comm - expSum, noPh = phv ? phv.filter((g) => g.miss).length : 0, manyCn = ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15;
+    const need = [noPh && `без фото: ${noPh}`, manyCn && `скасовано / не прийшли: ${pct(cancel + noshow, ap.length)}%`, stale && `застарілих клієнтів: ${stale}`].filter(Boolean);
+    const grp = (k, t, v, sub, d, note, cls, tip) => `<div class="kpi grp click${cls}" data-g="${k}" role="button" tabindex="0" aria-expanded="false" title="${tip}"><div class="l">${t}</div><div class="v">${v} <span class="gs">${sub}</span></div>${d}${note}</div>`;
+    body.innerHTML = `<div class="kpis kgs">
+        ${grp('fin', '💰 Фінанси', money(rev), 'виторг', delta(rev, prevRev), prof < 0 ? `<div class="d" style="color:var(--bad)">прибуток у мінусі: ${money(prof)}</div>` : `<div class="d mut">прибуток ${money(prof)}</div>`, prof < 0 ? ' bad' : '', 'Виторг, прибуток, виплати майстрам, знижки, середній чек — показати або згорнути')}
+        ${grp('cl', '👥 Клієнти', done, plural(done, 'завершений візит', 'завершені візити', 'завершених візитів'), delta(done, prevDone), need.length ? `<div class="d" style="color:var(--warn)">${need.join(' · ')}</div>` : `<div class="d mut">нових клієнтів: ${newCl}</div>`, need.length ? ' warn' : '', 'Візити, записи, нові й повторні клієнти, скасування, фото, завантаженість — показати або згорнути')}
+      </div>
+      <div class="kpis kgr hide" data-gr="fin">
         <div class="kpi main click" data-k="rev" role="button" tabindex="0" title="Показати всі оплати за період"><div class="l">Виторг</div><div class="v">${money(rev)}</div>${delta(rev, prevRev).replace('class="d', 'style="color:#E9EBA0" class="d')}</div>
-        <div class="kpi click" data-k="done" role="button" tabindex="0" title="Список завершених візитів за період"><div class="l">Завершених візитів</div><div class="v">${done}</div>${delta(done, prevDone)}</div>
-        <div class="kpi click" data-k="avg" role="button" tabindex="0" title="Середній чек кожного майстра — у таблиці «Майстри»"><div class="l">Середній чек</div><div class="v">${money(avg)}</div>${delta(avg, prevAvg)}</div>
-        <div class="kpi click" data-k="load" role="button" tabindex="0" title="Завантаженість кожного майстра — у таблиці «Майстри»"><div class="l">Завантаженість майстрів</div><div class="v">${load}%</div><div class="d mut" title="Зайнятий час / робочий час за графіком">${durTxt(busyMin())} з ${durTxt(av.tot)}</div></div>
-        <div class="kpi click" data-k="comm" role="button" tabindex="0" title="Скільки кожному майстру — у таблиці «Майстри»"><div class="l">До виплати майстрам</div><div class="v">${money(comm)}</div><div class="d mut">за відсотками з карток</div></div>
         <div class="kpi click${rev - comm - expSum < 0 ? ' bad' : ''}" data-k="profit" role="button" tabindex="0" title="${rev - comm - expSum < 0 ? 'Прибуток у мінусі — витрати й виплати більші за виторг. ' : ''}Як рахується прибуток і всі витрати за період"><div class="l">Прибуток салону</div><div class="v">${money(rev - comm - expSum)}</div><div class="d mut" title="Виторг − виплати майстрам − витрати">після виплат і витрат</div></div>
+        <div class="kpi click" data-k="comm" role="button" tabindex="0" title="Скільки кожному майстру — у таблиці «Майстри»"><div class="l">До виплати майстрам</div><div class="v">${money(comm)}</div><div class="d mut">за відсотками з карток</div></div>
+        <div class="kpi click hide" data-k="disc" id="k-disc" role="button" tabindex="0" title="Знижки при оплаті за період: скільки, на яку суму, хто і за що — відкрити список"><div class="l">Знижки</div><div class="v" id="k-disc-v" style="color:var(--warn)">—</div><div class="d mut" id="k-disc-d"></div></div>
+        <div class="kpi click" data-k="avg" role="button" tabindex="0" title="Середній чек кожного майстра — у таблиці «Майстри»"><div class="l">Середній чек</div><div class="v">${money(avg)}</div>${delta(avg, prevAvg)}</div>
+      </div>
+      <div class="kpis kgr hide" data-gr="cl">
+        <div class="kpi click" data-k="done" role="button" tabindex="0" title="Список завершених візитів за період"><div class="l">Завершених візитів</div><div class="v">${done}</div>${delta(done, prevDone)}</div>
         <div class="kpi click" data-k="recs" role="button" tabindex="0" title="Записи, створені за період, і звідки прийшли клієнтки (Instagram, Google Maps…) — відкрити список"><div class="l">Записи</div><div class="v">${vis.length}</div>${(() => {
           const by = {}; vis.forEach((v) => (by[srcOf(v)] = (by[srcOf(v)] || 0) + 1));
           const top = Object.keys(by).sort(srcSort).filter((k) => k !== 'unknown' || Object.keys(by).length === 1).slice(0, 3);
           return `<div class="d mut src-d">${top.map((k) => `<span data-src="${esc(k)}" title="${esc(srcNm(k))}: ${by[k]}">${srcIc(k)} ${by[k]}</span>`).join(' · ') || 'за період'}</div>`; })()}</div>
         <div class="kpi click" data-k="newcl" role="button" tabindex="0" title="Список нових клієнтів за період"><div class="l">Нових клієнтів</div><div class="v">${newCl}</div><div class="d mut">онлайн-записів: ${pct(online, ap.length)}%</div></div>
-        <div class="kpi click${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? ' warn' : ''}" data-k="cancel" role="button" tabindex="0" title="${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? 'Багато скасувань: 15% і більше від усіх записів. ' : ''}Список скасованих записів і неявок за період"><div class="l">Скасовано / не прийшли</div><div class="v">${cancel} / ${noshow}</div><div class="d mut">${pct(cancel + noshow, ap.length)}% від усіх записів</div></div>
-        ${phv ? (() => { const n = phv.filter((g) => g.miss).length; return `<div class="kpi click${n ? ' warn' : ''}" data-k="photo" role="button" tabindex="0" title="Завершені візити без фото «до» чи «після» і причина — відкрити список"><div class="l">Візити без фото</div><div class="v">${n}</div><div class="d mut">${phv.length ? `з ${phv.length} ${plural(phv.length, 'завершеного', 'завершених', 'завершених')}` : 'ще немає завершених'}</div></div>`; })() : ''}
         <div class="kpi click" data-k="rep" role="button" tabindex="0" title="Клієнти, які вже були раніше й прийшли знову в цьому періоді (перерва до ${BACK_DAYS} днів) — відкрити список"><div class="l">Повторні клієнти</div><div class="v">${ret.rep.length}</div>${delta(ret.rep.length, prevRet.rep.length) || `<div class="d mut">${pct(ret.rep.length, seenCl)}% клієнтів періоду</div>`}</div>
         <div class="kpi click" data-k="back" role="button" tabindex="0" title="Клієнти, які не були понад 3 місяці (${BACK_DAYS}+ днів) і повернулись у цьому періоді — відкрити список"><div class="l">Повернуті клієнти</div><div class="v" style="color:var(--ok)">${ret.back.length}</div><div class="d mut">не були 3+ міс. і прийшли</div></div>
-        <div class="kpi click hide" data-k="disc" id="k-disc" role="button" tabindex="0" title="Знижки при оплаті за період: скільки, на яку суму, хто і за що — відкрити список"><div class="l">Знижки</div><div class="v" id="k-disc-v" style="color:var(--warn)">—</div><div class="d mut" id="k-disc-d"></div></div>
-        <div class="kpi click hide" data-k="nudge" id="k-nudge" role="button" tabindex="0" title="Повідомлення з бота «час оновити» / «знижка» за період і скільки клієнток після них записались (протягом 30 днів) — відкрити список"><div class="l">Повернення через бота</div><div class="v" id="k-nudge-v">—</div><div class="d mut" id="k-nudge-d"></div></div>
         <a class="kpi click${stale ? ' warn' : ''}" href="#/staff/clients/stale" title="Клієнти, які не були понад ${S().settings.stale_days} днів і не мають запису — відкрити список" style="text-decoration:none"><div class="l">Застарілі клієнти</div><div class="v" style="color:var(--warn)">${stale}</div><div class="d mut">не були ${S().settings.stale_days}+ днів →</div></a>
+        <div class="kpi click${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? ' warn' : ''}" data-k="cancel" role="button" tabindex="0" title="${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? 'Багато скасувань: 15% і більше від усіх записів. ' : ''}Список скасованих записів і неявок за період"><div class="l">Скасовано / не прийшли</div><div class="v">${cancel} / ${noshow}</div><div class="d mut">${pct(cancel + noshow, ap.length)}% від усіх записів</div></div>
+        ${phv ? (() => { const n = phv.filter((g) => g.miss).length; return `<div class="kpi click${n ? ' warn' : ''}" data-k="photo" role="button" tabindex="0" title="Завершені візити без фото «до» чи «після» і причина — відкрити список"><div class="l">Візити без фото</div><div class="v">${n}</div><div class="d mut">${phv.length ? `з ${phv.length} ${plural(phv.length, 'завершеного', 'завершених', 'завершених')}` : 'ще немає завершених'}</div></div>`; })() : ''}
+        <div class="kpi click hide" data-k="nudge" id="k-nudge" role="button" tabindex="0" title="Повідомлення з бота «час оновити» / «знижка» за період і скільки клієнток після них записались (протягом 30 днів) — відкрити список"><div class="l">Повернення через бота</div><div class="v" id="k-nudge-v">—</div><div class="d mut" id="k-nudge-d"></div></div>
+        <div class="kpi click" data-k="load" role="button" tabindex="0" title="Завантаженість кожного майстра — у таблиці «Майстри»"><div class="l">Завантаженість майстрів</div><div class="v">${load}%</div><div class="d mut" title="Зайнятий час / робочий час за графіком">${durTxt(busyMin())} з ${durTxt(av.tot)}</div></div>
       </div>
       <div class="dgrid">
         <div class="card full"><div class="row sp"><h3 style="margin:0">Виторг по ${byMonth ? 'місяцях' : 'днях'}</h3><span class="sm mut">наведіть на стовпчик</span></div>
@@ -427,6 +438,8 @@ const Admin = (() => {
             <h3 class="mt">Витрати (${ee.length})</h3>${ee.map((x) => `<div class="m-row"><div class="grow"><div class="b sm ell">${esc(x.category)}</div><div class="xs mut ell">${dt(x.day)}${x.note ? ' · ' + esc(x.note) : ''}</div></div><div class="r b">${money(x.amount)}</div></div>`).join('') || '<div class="mut sm">Витрат не внесено</div>'}` }; },
         after: (s) => { $('#pf-exp', s.el).onclick = () => { s.close(); expenseSheet(() => dash(main)); }; } }),
     };
+    const showGrp = () => { $$('[data-g]', body).forEach((x) => { const on = x.dataset.g === dashGrp; x.classList.toggle('on', on); x.setAttribute('aria-expanded', on); }); $$('[data-gr]', body).forEach((x) => x.classList.toggle('hide', x.dataset.gr !== dashGrp)); };
+    $$('[data-g]', body).forEach((x) => { x.onclick = () => { dashGrp = dashGrp === x.dataset.g ? '' : x.dataset.g; showGrp(); }; x.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); x.onclick(); } }; }); showGrp();
     $$('[data-ctg]', body).forEach((el) => (el.onclick = () => catSheet(doneTitle, ['done'], el.dataset.ctg)));
     discLoad(st.from, st.to).then((l) => {   // update-20; до оновлення бази плитки немає
       const k = $('#k-disc', body); if (!l || !k) return; k.classList.remove('hide');
