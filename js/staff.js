@@ -1341,13 +1341,13 @@ const Staff = (() => {
     (hist || []).forEach((x) => { if (Array.isArray(x.payments)) x.payments = x.payments[0] || null; });
     const done = hist.filter((x) => x.status === 'done'), spent = done.reduce((a, x) => a + +(x.payments?.amount || 0), 0);
     const next = hist.filter((x) => x.status === 'booked' && Date.parse(x.starts_at) > nowMs()).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
-    const last = done[0];
+    const last = done[0], visits = new Set(done.map((x) => dayOf(x.starts_at))).size;   // кілька послуг за один день — один візит
     const fav = Object.entries(done.reduce((m, x) => ((m[x.service_id] = (m[x.service_id] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1])[0];
     $('.sh-h h2', s.el).textContent = c.name;
     $('.sh-b', s.el).innerHTML = `${contactLinks(c)}
       <div class="kpis mt" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">
-        <div class="kpi"><div class="l">Візитів</div><div class="v">${done.length}</div></div>
-        ${seesMoney() ? `<div class="kpi"><div class="l">Витратив(ла)</div><div class="v">${money(spent)}</div></div><div class="kpi"><div class="l">Середній чек</div><div class="v">${money(done.length ? spent / done.length : 0)}</div></div>` : ''}
+        <div class="kpi"><div class="l">Візитів</div><div class="v">${visits}</div></div>
+        ${seesMoney() ? `<div class="kpi"><div class="l">Витратив(ла)</div><div class="v">${money(spent)}</div></div><div class="kpi"><div class="l">Середній чек</div><div class="v">${money(visits ? spent / visits : 0)}</div></div>` : ''}
         <div class="kpi"><div class="l">Останній візит</div><div class="v" style="font-size:17px">${last ? esc(relDay(dayOf(last.starts_at))) : '—'}</div>${last ? `<div class="d mut">${daysBetween(dayOf(last.starts_at), today())} дн. тому</div>` : ''}</div>
         <div class="kpi"><div class="l">Скасувань / неявок</div><div class="v">${hist.filter((x) => x.status === 'cancel').length} / ${hist.filter((x) => x.status === 'noshow').length}</div></div></div>
       ${fav ? `<div class="hint mt">💛 Улюблена послуга: <b>${esc(svcById(fav[0])?.name || '')}</b> (${fav[1]} р.)</div>` : ''}
