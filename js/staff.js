@@ -581,7 +581,7 @@ const Staff = (() => {
         ${who ? `<dt>Записав(ла)</dt><dd>${esc(who)}${a.created_at ? ` · ${esc(relDay(dayOf(a.created_at)))}, ${fmtT(a.created_at)}` : ''}</dd>` : ''}
         ${pay ? `<dt>Оплачено</dt><dd>${money(pay.amount)} · ${esc(pay.method)}${+pay.discount_pct ? ` · <span class="disc-tag" title="Знижка при оплаті">−${+pay.discount_pct}%${pay.discount_note ? ' — ' + esc(pay.discount_note) : ''}</span>` : ''}</dd>` : ''}
         ${a.cancel_reason ? `<dt>Причина</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}${a.cancelled_by ? `<dt>Скасував(ла)</dt><dd>${a.cancelled_by === 'client' ? 'клієнт онлайн' : 'салон'}</dd>` : ''}
-        ${a.visits?.comment ? `<dt>Коментар</dt><dd>${esc(a.visits.comment)}</dd>` : ''}</dl><div id="a-visit"></div><div id="a-log"></div>
+        ${a.visits?.comment ? `<dt>Коментар</dt><dd>${esc(a.visits.comment)}</dd>` : ''}</dl><div id="a-visit"></div><div id="a-ph"></div><div id="a-log"></div>
       ${mine && ['booked', 'done'].includes(a.status) ? `<div class="row wrap mt" style="gap:8px">
         ${a.status === 'booked' || isBoss() ? `<button class="btn sm" id="a-svc" title="Якщо фактично зробили іншу послугу — змінити її, ціну й тривалість">✎ Змінити послугу</button>` : ''}
         <button class="btn sm" id="a-add" title="Додати до цього візиту ще одну послугу (одразу після цієї)">${IC.plus} Додати послугу</button></div>` : ''}
@@ -611,6 +611,12 @@ const Staff = (() => {
           const { error } = await sb.rpc('appt_status', { p_appt: x.id, p_status: 'cancel', p_reason: 'Прибрано з візиту' });
           if (error) return toast(errMsg(error), 'bad', 5000);
           toast(`«${nm}» прибрано з візиту`); s.close(); refresh(); }); })); });
+    // фото до / після: з дня візиту; майстриня — у своїх записах
+    if (photoOn() && phMine(a.staff_id) && ['booked', 'done'].includes(a.status) && dayOf(a.starts_at) <= today()) phLoad(a.client_id, { staffId: a.staff_id, day: dayOf(a.starts_at) }).then((rows) => {
+      if (!s.ov.isConnected) return;
+      $('#a-ph', s.el).innerHTML = `<div class="sect" style="margin-top:12px"><h3>📷 Фотозвітність</h3><div class="ph-why xs hide" id="a-phs"></div><div id="a-phb"></div></div>`;
+      const upd = () => { const m = phMiss(box.has()), p = $('#a-phs', s.el); p.classList.toggle('hide', !m || !a.photo_skip || a.status !== 'done'); p.textContent = `Без фото ${m}: ${a.photo_skip || ''}`; };
+      const box = photoBox($('#a-phb', s.el), a, rows, () => upd()); upd(); }).catch(() => {});
     // історія змін: хто й коли створив, переніс, скасував, змінив послугу чи ціну
     sb.from('appt_log').select('at,who,what').eq('appointment_id', a.id).order('at').then(({ data: log, error }) => {
       if (error || !log || !log.length || !s.ov.isConnected) return;
@@ -635,6 +641,102 @@ const Staff = (() => {
       });
     }));
   }
+  /* ================= фотозвітність: фото до / після ================= */
+  // працює після update-36 (settings.photo_on). Фото — у закритому сховищі work: відкриваються лише за тимчасовим посиланням.
+  // Один набір — на прихід клієнтки до майстрині (клієнтка + майстриня + день), навіть якщо послуг кілька.
+  const photoOn = () => !!S.settings?.photo_on;
+  const PH = { before: 'До', after: 'Після' }, PH_MAX = 5, PH_WHY = ['Клієнтка відмовилась', 'Забула зробити', 'Послуга без фото'];
+  const phMine = (staffId) => isBoss() || staffId === S.me.id;
+  const phKey = (x) => `${x.client_id}|${x.staff_id}|${dayOf(x.starts_at)}`;
+  const phMiss = (b) => (!b.before && !b.after ? '«до» і «після»' : !b.before ? '«до»' : !b.after ? '«після»' : '');
+  async function phLoad(clientId, { staffId = null, day = null } = {}) {
+    let q = sb.from('appt_photos').select('id,kind,path,created_at,appointment_id,appointments!inner(client_id,staff_id,starts_at)').eq('appointments.client_id', clientId);
+    if (staffId) q = q.eq('appointments.staff_id', staffId);
+    if (day) q = q.gte('appointments.starts_at', kDate(day, 0).toISOString()).lt('appointments.starts_at', kDate(addDays(day, 1), 0).toISOString());
+    const { data, error } = await q.order('created_at'); if (error) throw error;
+    const rows = data.map((x) => ({ ...x, a: Array.isArray(x.appointments) ? x.appointments[0] : x.appointments })).filter((x) => x.a && phMine(x.a.staff_id));
+    if (rows.length) {
+      const { data: u, error: e2 } = await sb.storage.from('work').createSignedUrls(rows.map((x) => x.path), 3600); if (e2) throw e2;
+      const by = Object.fromEntries(u.map((x) => [x.path, x.signedUrl])); rows.forEach((x) => (x.url = by[x.path] || ''));
+    }
+    return rows;
+  }
+  // дві колонки «До» / «Після» з кнопкою «Додати»; a — запис, до якого прикріпляються нові фото
+  function photoBox(host, a, rows = [], onChange = () => {}) {
+    const load = { before: 0, after: 0 }, of = (k) => rows.filter((x) => x.kind === k), all = () => [...of('before'), ...of('after')];
+    const cap = (x) => `${PH[x.kind]} · ${fmtDay(dayOf(a.starts_at), { day: 'numeric', month: 'short', year: 'numeric' })} · ${byId(a.staff_id)?.first_name || ''}`;
+    const remove = async (x) => {
+      if (!(await confirmBox('Видалити це фото?', { ok: 'Видалити', danger: true, sub: 'Повернути його не можна. Видалення запишеться в журнал змін.' }))) return;
+      const r = await sb.storage.from('work').remove([x.path]); if (r.error) return toast('Фото не видалено: ' + errMsg(r.error), 'bad', 5000);
+      const { error } = await sb.from('appt_photos').delete().eq('id', x.id); if (error) return toast('Фото не видалено: ' + errMsg(error), 'bad', 5000);
+      rows.splice(rows.indexOf(x), 1); draw(x.kind); onChange(); toast('Фото видалено');
+    };
+    const add = async (k, files) => {
+      if (S.viewAs) return toast('Режим перегляду — фото не додаються', 'bad');
+      const fs = [...files].slice(0, PH_MAX - of(k).length - load[k]); if (!fs.length) return;
+      load[k] += fs.length; draw(k); onChange();
+      for (const f of fs) {
+        try {
+          const blob = await resizeImg(f, 1600).catch(() => null); if (!blob) throw new Error('файл не схожий на фото');
+          const path = `${a.id}/${k}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+          const up = await sb.storage.from('work').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error;
+          const { data, error } = await sb.from('appt_photos').insert({ appointment_id: a.id, kind: k, path }).select('id,kind,path,created_at,appointment_id').single(); if (error) throw error;
+          rows.push({ ...data, a, url: URL.createObjectURL(blob) });
+        } catch (e) { toast('Фото не збережено: ' + errMsg(e), 'bad', 6000); }
+        load[k]--; draw(k); onChange();
+      }
+    };
+    const draw = (k) => {
+      const c = $(`[data-phc="${k}"]`, host), l = of(k); if (!c) return;
+      c.innerHTML = `<div class="ph2-t">${PH[k]}${l.length ? ' <span style="color:var(--ok)">✓</span>' : ''}</div><div class="ph2-g">
+        ${l.map((x) => `<button type="button" class="ph2-i" data-ph="${x.id}" title="Відкрити на весь екран"><img src="${esc(x.url)}" alt="Фото ${PH[k].toLowerCase()}" loading="lazy"></button>`).join('')}${'<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load[k])}
+        ${l.length + load[k] < PH_MAX ? `<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>` : ''}</div>`;
+      $$('[data-ph]', c).forEach((b) => (b.onclick = () => { const L = all(), i = L.findIndex((x) => x.id === b.dataset.ph);
+        lightbox(L.map((x) => x.url), i, { captions: L.map(cap), action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
+      const inp = $('input', c); if (inp) inp.onchange = () => add(k, inp.files);
+    };
+    host.innerHTML = `<div class="ph2"><div data-phc="before"></div><div data-phc="after"></div></div>`; draw('before'); draw('after');
+    return { has: () => ({ before: of('before').length, after: of('after').length }), busy: () => load.before + load.after > 0 };
+  }
+  // фото у вікні оплати: окремо по кожній майстрині візиту; без «до» чи «після» — потрібна причина
+  async function payPhotos(host, a, items) {
+    if (!photoOn() || a.status !== 'booked' || dayOf(a.starts_at) > today()) return null;
+    const G = {}; items.filter((x) => phMine(x.staff_id)).forEach((x) => (G[x.staff_id] = G[x.staff_id] || { x: { ...x, client_id: a.client_id }, ids: [], why: '' }).ids.push(x.id));
+    const gs = Object.values(G); host.innerHTML = '<div class="spin"></div>';
+    let rows; try { rows = await phLoad(a.client_id, { day: dayOf(a.starts_at) }); }
+    catch (e) { host.innerHTML = `<div class="hint">📷 Фото зараз не завантажились — візит можна закрити без них, а фото додати пізніше в записі.</div>`; return null; }
+    host.innerHTML = gs.map((g) => `<div class="sect" data-pg="${g.x.staff_id}"><h3>📷 Фото роботи${gs.length > 1 ? ' — ' + esc(byId(g.x.staff_id)?.first_name || '') : ''}</h3><div data-pb></div><div data-pw class="hide"><div class="hint" data-pt></div>
+      <div class="chips mt">${PH_WHY.map((w) => `<button type="button" class="chip" data-w="${esc(w)}" title="Закрити без фото: ${esc(w.toLowerCase())}">${esc(w)}</button>`).join('')}</div><input class="inp mt" data-wi maxlength="200" placeholder="або своя причина"></div></div>`).join('');
+    gs.forEach((g) => { const el = $(`[data-pg="${g.x.staff_id}"]`, host), wi = $('[data-wi]', el);
+      const mark = () => { $$('[data-w]', el).forEach((b) => b.classList.toggle('on', b.dataset.w === g.why)); wi.classList.remove('err'); };
+      const upd = () => { const m = phMiss(g.box.has()); $('[data-pw]', el).classList.toggle('hide', !m); $('[data-pt]', el).textContent = m ? `Немає фото ${m}. Додайте або вкажіть, чому без нього:` : ''; };
+      g.box = photoBox($('[data-pb]', el), g.x, rows.filter((r) => r.a.staff_id === g.x.staff_id), () => upd()); upd();
+      $$('[data-w]', el).forEach((b) => (b.onclick = () => { g.why = g.why === b.dataset.w ? '' : b.dataset.w; wi.value = ''; mark(); }));
+      wi.oninput = () => { g.why = wi.value.trim(); mark(); }; g.el = el; g.wi = wi; });
+    return {
+      check(ids) { for (const g of gs) { if (!g.ids.some((i) => ids.includes(i))) continue;
+        if (g.box.busy()) { toast('Зачекайте — фото ще зберігається', 'bad'); return false; }
+        const m = phMiss(g.box.has()); if (m && !g.why) { g.wi.classList.add('err'); g.el.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(`Додайте фото ${m} або вкажіть причину`, 'bad', 4500); return false; } }
+        return true; },
+      async save(ids) { for (const g of gs) { const l = g.ids.filter((i) => ids.includes(i)); if (!l.length || !phMiss(g.box.has())) continue;
+        const { error } = await sb.from('appointments').update({ photo_skip: g.why }).in('id', l); if (error) toast('Причину «без фото» не збережено: ' + errMsg(error), 'bad', 5000); } } };
+  }
+  // «Фотозвітність» у картці клієнта: по приходах, нові вгорі; є фото або причина, чому без фото
+  async function phHistory(host, c, hist, onCount) {
+    host.innerHTML = '<div class="spin"></div>';
+    let rows; try { rows = await phLoad(c.id); } catch (e) { host.innerHTML = `<div class="empty">Фото не завантажились: ${esc(errMsg(e))}</div>`; return; }
+    const G = {}, get = (x) => (G[phKey(x)] = G[phKey(x)] || { x, sv: [], rows: [], why: '' });
+    rows.forEach((r) => { const g = get({ ...r.a, id: r.appointment_id }); g.rows.push(r); });
+    hist.filter((h) => h.status !== 'cancel' && phMine(h.staff_id)).forEach((h) => { const x = { ...h, client_id: c.id }; if (!G[phKey(x)] && !(h.status === 'done' && h.photo_skip)) return;
+      const g = get(x); g.sv.unshift(svcById(h.service_id)?.name || ''); if (h.photo_skip) g.why = h.photo_skip; });
+    const l = Object.values(G).sort((p, q) => Date.parse(q.x.starts_at) - Date.parse(p.x.starts_at)); onCount(l.filter((g) => g.rows.length).length);
+    host.innerHTML = l.map((g, i) => `<div class="ph-v" data-pv2="${i}"><div class="b sm">${esc(fmtDay(dayOf(g.x.starts_at), { day: 'numeric', month: 'long', year: 'numeric' }))} · ${esc(byId(g.x.staff_id)?.first_name || '')}</div>
+      <div class="xs mut">${esc(g.sv.filter(Boolean).join(', '))}</div><div class="ph-why xs hide" data-ps></div><div data-pb></div></div>`).join('') || '<div class="mut">Ще немає фото. Їх додають у записі або коли завершують візит.</div>';
+    l.forEach((g, i) => { const el = $(`[data-pv2="${i}"]`, host), upd = () => { const m = phMiss(box.has()), p = $('[data-ps]', el); p.classList.toggle('hide', !m || !g.why); p.textContent = `Без фото ${m}: ${g.why}`; onCount(l.filter((y) => y.box && (y.box.has().before || y.box.has().after)).length); };
+      const box = (g.box = photoBox($('[data-pb]', el), g.x, g.rows, () => upd())); });
+    l.forEach((g, i) => { const m = phMiss(g.box.has()), p = $(`[data-pv2="${i}"] [data-ps]`, host); p.classList.toggle('hide', !m || !g.why); p.textContent = `Без фото ${m}: ${g.why}`; });
+  }
+
   // «Завершити й оплатити»: якщо у візиті кілька незавершених послуг — закриваємо всі разом (кожна — своя оплата)
   // знижка при оплаті: готові відсотки або свій, і обовʼязковий коментар «за що»
   const DISC = [5, 10, 15, 20], FREE = 100;   // FREE — «Безкоштовно» (знижка 100%), теж з обовʼязковим коментарем
@@ -685,7 +787,7 @@ const Staff = (() => {
       <div class="hint">Суму кожної послуги можна змінити, якщо була знижка чи доплата.${others.length ? ` Послуги інших майстрів (${others.map((x) => esc(svcById(x.service_id)?.name || '')).join(', ')}) завершують вони.` : ''}</div>
       <label class="lb">Спосіб оплати</label><div class="chips" id="p-m">${methods.map((x) => `<button class="chip ${x === method ? 'on y' : ''}" data-m="${esc(x)}" title="Оплата: ${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <div id="p-qr" class="mt"></div>
-      <div class="hint mt">Майстрам: <b id="pv-co"></b></div>`,
+      <div class="hint mt">Майстрам: <b id="pv-co"></b></div><div id="p-ph"></div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="p-ok" title="Завершити й оплатити обрані послуги (Ctrl/⌘+Enter)">✓ Зберегти</button>` });
     const sel = () => items.filter((x) => $(`[data-pv="${x.id}"]`, s.el).checked).map((x) => ({ x, v: $(`[data-pa="${x.id}"]`, s.el).value }));
     const upd = async () => {
@@ -698,6 +800,7 @@ const Staff = (() => {
       if (/qr|apple|google|картк/i.test(method) && S.settings.pay_link) box.innerHTML = `<div class="qr-box">${await qrSvg(S.settings.pay_link)}</div><div class="hint" style="text-align:center">Клієнт сканує камерою телефону</div>`; else box.innerHTML = '';
     };
     $$('[data-pv],[data-pa]', s.el).forEach((x) => (x.oninput = x.onchange = upd)); upd();
+    const phw = payPhotos($('#p-ph', s.el), a, items).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
     const dsc = discWire(s, (p) => { items.forEach((x) => { $(`[data-pa="${x.id}"]`, s.el).value = Math.round((+x.price || 0) * (100 - p) / 100); }); pUsed = !!pp && p === pp;
@@ -709,10 +812,12 @@ const Staff = (() => {
       const l = sel(); if (!l.length) return toast('Позначте хоча б одну послугу', 'bad');
       if (dsc.pct() && !dsc.note()) return dsc.bad();
       const bad = l.filter((r) => r.v === '' || !(+r.v >= 0)); if (bad.length) { bad.forEach((r) => $(`[data-pa="${r.x.id}"]`, s.el).classList.add('err')); return toast('Перевірте суми', 'bad'); }
+      const ph = await phw; if (ph && !ph.check(l.map((r) => r.x.id))) return;
       let ok = 0, sum = 0;
       for (const r of l) { const { error } = await sb.rpc('appt_status', { p_appt: r.x.id, p_status: 'done', p_amount: +r.v, p_method: method });
         if (error) { toast(`${svcById(r.x.service_id)?.name}: ${errMsg(error)}`, 'bad', 6000); break; } ok++; sum += +r.v; }
       if (!ok) return;
+      if (ph) await ph.save(l.slice(0, ok).map((r) => r.x.id));
       if (dsc.pct()) await saveDisc(l.slice(0, ok).map((r) => r.x.id), dsc.pct(), dsc.note());
       if (pUsed && a.client_id) await promoUsed(a.client_id);
       s.close(); toast(`Оплату збережено · ${ok} ${plural(ok, 'послуга', 'послуги', 'послуг')} · ${money(sum)}`); done();
@@ -728,7 +833,7 @@ const Staff = (() => {
       <div class="hint">Ціна послуги: ${money(a.price)}. Суму можна змінити й вручну (доплата, округлення).</div>
       <label class="lb">Спосіб оплати</label><div class="chips" id="p-m">${methods.map((x) => `<button class="chip ${x === method ? 'on y' : ''}" data-m="${esc(x)}" title="Оплата: ${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <div id="p-qr" class="mt"></div>
-      <div class="hint mt" ${seesMoney() || a.staff_id === S.me.id ? '' : 'hidden'}>Майстру: ${payPct(a.staff_id)}% = <b id="p-co"></b></div>`,
+      <div class="hint mt" ${seesMoney() || a.staff_id === S.me.id ? '' : 'hidden'}>Майстру: ${payPct(a.staff_id)}% = <b id="p-co"></b></div><div id="p-ph"></div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="p-ok" title="Зберегти оплату й завершити запис (Ctrl/⌘+Enter)">✓ Зберегти</button>` });
     const am = $('#p-am', s.el);
     const dsc = discWire(s, (p) => { am.value = Math.round((+a.price || 0) * (100 - p) / 100); pUsed = !!pp && p === pp;
@@ -740,6 +845,7 @@ const Staff = (() => {
       else box.innerHTML = '';
     };
     am.oninput = upd; upd();
+    const phw = payPhotos($('#p-ph', s.el), a, [a]).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
     s.el.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') $('#p-ok', s.el).click(); });
@@ -747,8 +853,10 @@ const Staff = (() => {
     $('#p-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       const v = +am.value; if (!(v >= 0) || am.value === '') { am.classList.add('err'); return; }
       if (dsc.pct() && !dsc.note()) return dsc.bad();
+      const ph = await phw; if (ph && !ph.check([a.id])) return;
       const { error } = await sb.rpc('appt_status', { p_appt: a.id, p_status: 'done', p_amount: v, p_method: method });
       if (error) return toast(errMsg(error), 'bad', 5000);
+      if (ph) await ph.save([a.id]);
       if (dsc.pct() || +(a.payments?.discount_pct || 0)) await saveDisc([a.id], dsc.pct(), dsc.note());
       if (pUsed && a.client_id) await promoUsed(a.client_id);
       s.close(); toast('Оплату збережено · ' + money(v)); done();
@@ -1336,7 +1444,7 @@ const Staff = (() => {
     const s = sheet({ title: 'Клієнт', wide: true, body: '<div class="spin"></div>' });
     const [{ data: c, error }, { data: hist }] = await Promise.all([
       sb.from('clients').select('*').eq('id', id).single(),
-      sb.from('appointments').select('id,starts_at,ends_at,status,price,staff_id,service_id,note,payments(amount,method)').eq('client_id', id).order('starts_at', { ascending: false }).limit(100)]);
+      sb.from('appointments').select('id,starts_at,ends_at,status,price,staff_id,service_id,note,payments(amount,method)' + (photoOn() ? ',photo_skip' : '')).eq('client_id', id).order('starts_at', { ascending: false }).limit(100)]);
     if (error) { s.el.querySelector('.sh-b').innerHTML = `<div class="empty">${esc(errMsg(error))}</div>`; return; }
     (hist || []).forEach((x) => { if (Array.isArray(x.payments)) x.payments = x.payments[0] || null; });
     const done = hist.filter((x) => x.status === 'done'), spent = done.reduce((a, x) => a + +(x.payments?.amount || 0), 0);
@@ -1364,9 +1472,11 @@ const Staff = (() => {
           <div class="hint" id="c-igh"></div></div>
         <label class="lb" for="c-no">Нотатки</label><textarea class="inp" id="c-no" rows="2" placeholder="Вподобання">${esc(c.note || '')}</textarea>
         <button class="btn pri mt" id="c-save" title="Зберегти дані клієнта">Зберегти</button></div>
-      <div class="sect"><h3>Історія (${hist.length})</h3>${hist.map((x) => `<div class="list-row" style="cursor:default"><div class="grow"><div class="nm sm">${esc(svcById(x.service_id)?.name || '')} <span class="pill ${x.status}">${STATUS[x.status]}</span></div>
+      <div class="sect">${photoOn() ? `<div class="h-tabs" role="tablist"><button type="button" class="on" data-ht="h" title="Усі записи клієнтки">Історія (${hist.length})</button><button type="button" data-ht="p" title="Фото до і після — по візитах">📷 Фотозвітність <span id="c-phn"></span></button></div>` : `<h3>Історія (${hist.length})</h3>`}<div id="c-ph" class="hide"></div><div id="c-hl">${hist.map((x) => `<div class="list-row" style="cursor:default"><div class="grow"><div class="nm sm">${esc(svcById(x.service_id)?.name || '')} <span class="pill ${x.status}">${STATUS[x.status]}</span></div>
         <div class="sub">${esc(fmtDay(dayOf(x.starts_at), { day: 'numeric', month: 'short', year: 'numeric' }))}, ${fmtT(x.starts_at)} · ${esc(byId(x.staff_id)?.first_name || '')}${x.note ? ' · ' + esc(x.note) : ''}</div></div>
-        <div class="b sm nw">${x.payments ? money(x.payments.amount) : x.status === 'booked' ? money(x.price) : ''}</div></div>`).join('') || '<div class="mut">Ще не було записів</div>'}</div>`;
+        <div class="b sm nw">${x.payments ? money(x.payments.amount) : x.status === 'booked' ? money(x.price) : ''}</div></div>`).join('') || '<div class="mut">Ще не було записів</div>'}</div></div>`;
+    if (photoOn()) { phHistory($('#c-ph', s.el), c, hist, (n) => { const e = $('#c-phn', s.el); if (e) e.textContent = `(${n})`; });
+      $$('[data-ht]', s.el).forEach((b) => (b.onclick = () => { $$('[data-ht]', s.el).forEach((x) => x.classList.toggle('on', x === b)); $('#c-ph', s.el).classList.toggle('hide', b.dataset.ht !== 'p'); $('#c-hl', s.el).classList.toggle('hide', b.dataset.ht !== 'h'); })); }
     s.el.querySelector('.sh-f')?.remove();
     s.el.insertAdjacentHTML('beforeend', `<div class="sh-f"><button class="btn pri" id="c-book" title="Створити новий запис для цього клієнта">${IC.plus} Записати</button></div>`);
     phoneDupWatch($('#c-p', s.el), $('#c-dup', s.el), { exceptId: c.id, label: 'Відкрити картку', onPick: (x) => clientSheet(x.id) });
@@ -1528,5 +1638,5 @@ const Staff = (() => {
     }
   }
 
-  return { open, quick, pwLink, S, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
+  return { open, quick, pwLink, S, phMiss, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
 })();

@@ -273,7 +273,7 @@ document.addEventListener('click', (e) => { const x = e.target.closest && e.targ
   const i = x.parentElement.querySelector('input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); x.hidden = true; });
 new MutationObserver(() => document.querySelectorAll('.search:not([data-sx])').forEach(srchSync)).observe(document.documentElement, { childList: true, subtree: true });
 // перегляд фото на весь екран: гортання (стрілки, свайп, клавіші ← →), натиск — збільшити вдвічі, ✕ / Esc / тап повз — закрити
-function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   // action: { label, title, fn(i) }
+function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   // action: { label, title, danger, fn(i) }
   urls = (urls || []).filter(Boolean); if (!urls.length) return;
   let i = Math.max(0, Math.min(start, urls.length - 1));
   const many = urls.length > 1;
@@ -281,7 +281,7 @@ function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   
   el.innerHTML = `<div class="lbx-sc"><img alt=""></div>
     <button class="lbx-x" title="Закрити (Esc)" aria-label="Закрити">✕</button>
     ${many ? `<button class="lbx-p" title="Попереднє фото (←)" aria-label="Попереднє">‹</button><button class="lbx-n" title="Наступне фото (→)" aria-label="Наступне">›</button>` : ''}
-    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}${action ? `<button class="btn pri lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}${many ? '<div class="lbx-c"></div>' : ''}</div>`;
+    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}${action ? `<button class="btn ${action.danger ? 'red' : 'pri'} lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}${many ? '<div class="lbx-c"></div>' : ''}</div>`;
   document.body.appendChild(el); const prevOv = document.body.style.overflow; document.body.style.overflow = 'hidden';
   const img = el.querySelector('img'), sc = el.querySelector('.lbx-sc'), cnt = el.querySelector('.lbx-c'), cap = el.querySelector('.lbx-t');
   const show = (k) => { i = (k + urls.length) % urls.length; el.classList.remove('zoom'); img.src = urls[i]; if (cnt) cnt.textContent = `${i + 1} / ${urls.length}`; if (cap) cap.textContent = captions[i] || ''; };
@@ -296,6 +296,13 @@ function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   
   sc.addEventListener('touchstart', (e) => { sx = e.touches.length === 1 && !el.classList.contains('zoom') ? e.touches[0].clientX : null; }, { passive: true });
   sc.addEventListener('touchend', (e) => { if (sx == null || !many) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 45) show(i + (d < 0 ? 1 : -1)); sx = null; });
   show(i);
+}
+async function resizeImg(file, max) {   // зменшити фото, зберігаючи пропорції
+  const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); });
+  const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
 }
 // «Є незбережені зміни»: 'save' | 'discard' | null (лишитись)
 function saveAsk() {

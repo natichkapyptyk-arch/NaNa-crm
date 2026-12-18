@@ -132,6 +132,12 @@ const Admin = (() => {
     const srcOf = (v) => (v.source === 'staff' ? 'staff' : v.ref || 'unknown');
     const srcIc = (k) => (SRC[k] || ['🌐'])[0], srcNm = (k) => (SRC[k] || [null, k])[1];
     const srcSort = (a, b) => ((SRC_ORD.indexOf(a) + 1 || 50) - (SRC_ORD.indexOf(b) + 1 || 50)) || a.localeCompare(b);
+    // фотозвітність (update-36): завершені візити без фото «до» чи «після» — рахуємо з дня, коли її увімкнули
+    const photoVis = async (from, to) => { const since = S().settings.photo_since || from, [f, t] = tsRange(from < since ? since : from, to); if (to < since) return [];
+      const rows = await qAll(() => sb.from('appointments').select('id,client_id,staff_id,service_id,starts_at,photo_skip,clients(name),appt_photos(kind)').eq('status', 'done').eq('demo', false).gte('starts_at', f).lt('starts_at', t).order('starts_at', { ascending: false }));
+      const G = {}; rows.forEach((a) => { const k = `${a.client_id}|${a.staff_id}|${dayOf(a.starts_at)}`, g = G[k] = G[k] || { a, sv: [], before: 0, after: 0, why: '' };
+        g.sv.unshift(Staff.svcById(a.service_id)?.name || ''); g.a = a; (a.appt_photos || []).forEach((p) => g[p.kind]++); if (a.photo_skip) g.why = a.photo_skip; });
+      return Object.values(G).map((g) => ({ ...g, miss: Staff.phMiss(g) })); };
     const visitsRange = async (from, to) => { const [f, t] = tsRange(from, to);
       const q = (cols) => qAll(() => sb.from('visits').select(cols).eq('demo', false).gte('created_at', f).lt('created_at', t).order('created_at', { ascending: false }));
       const base = 'id,created_at,source,client_id,clients(name,phone),appointments(starts_at,status,service_id,staff_id,price)';
@@ -164,7 +170,7 @@ const Admin = (() => {
     if (st.mode === 'month') { pFrom = monthRange(shiftMonth(st.month, -1))[0]; pTo = addDays(pFrom, len - 1); const pe = monthRange(shiftMonth(st.month, -1))[1]; if (pTo > pe) pTo = pe; }
     else { pFrom = addDays(st.from, -len); pTo = addDays(st.from, -1); }
     const [pf, pt] = tsRange(pFrom, pTo);
-    const [ap, pays, prevPays, prevAp, exp, over, blocks, cls, hist, vis] = await Promise.all([
+    const [ap, pays, prevPays, prevAp, exp, over, blocks, cls, hist, vis, phv] = await Promise.all([
       qAll(() => sb.from('appointments').select('id,visit_id,client_id,staff_id,service_id,starts_at,ends_at,price,status,demo,visits(source),clients(name)').gte('starts_at', f).lt('starts_at', t).order('starts_at')),
       qAll(() => sb.from('payments').select('id,appointment_id,staff_id,amount,method,commission,paid_at,appointments(starts_at,service_id,client_id,clients(name))').gte('paid_at', f).lt('paid_at', t).order('paid_at', { ascending: false })),
       qAll(() => sb.from('payments').select('amount,appointments(client_id,starts_at)').gte('paid_at', pf).lt('paid_at', pt)),
@@ -174,7 +180,8 @@ const Admin = (() => {
       qAll(() => sb.from('blocks').select('*').gte('starts_at', f).lt('starts_at', t)),
       qAll(() => sb.rpc('clients_stats')),
       qAll(() => sb.from('appointments').select('client_id,starts_at').eq('status', 'done').lt('starts_at', t).order('starts_at')),
-      visitsRange(st.from, st.to).catch(() => [])]);
+      visitsRange(st.from, st.to).catch(() => []),
+      S().settings.photo_on ? photoVis(st.from, st.to).catch(() => null) : null]);
     const body = $('#d-body'); if (!body) return;
     const rev = pays.reduce((a, p) => a + +p.amount, 0), prevRev = prevPays.reduce((a, p) => a + +p.amount, 0);
     const comm = pays.reduce((a, p) => a + +p.commission, 0), expSum = exp.reduce((a, x) => a + +x.amount, 0);
@@ -244,6 +251,7 @@ const Admin = (() => {
           return `<div class="d mut src-d">${top.map((k) => `<span data-src="${esc(k)}" title="${esc(srcNm(k))}: ${by[k]}">${srcIc(k)} ${by[k]}</span>`).join(' · ') || 'за період'}</div>`; })()}</div>
         <div class="kpi click" data-k="newcl" role="button" tabindex="0" title="Список нових клієнтів за період"><div class="l">Нових клієнтів</div><div class="v">${newCl}</div><div class="d mut">онлайн-записів: ${pct(online, ap.length)}%</div></div>
         <div class="kpi click${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? ' warn' : ''}" data-k="cancel" role="button" tabindex="0" title="${ap.length >= 5 && pct(cancel + noshow, ap.length) >= 15 ? 'Багато скасувань: 15% і більше від усіх записів. ' : ''}Список скасованих записів і неявок за період"><div class="l">Скасовано / не прийшли</div><div class="v">${cancel} / ${noshow}</div><div class="d mut">${pct(cancel + noshow, ap.length)}% від усіх записів</div></div>
+        ${phv ? (() => { const n = phv.filter((g) => g.miss).length; return `<div class="kpi click${n ? ' warn' : ''}" data-k="photo" role="button" tabindex="0" title="Завершені візити без фото «до» чи «після» і причина — відкрити список"><div class="l">Візити без фото</div><div class="v">${n}</div><div class="d mut">${phv.length ? `з ${phv.length} ${plural(phv.length, 'завершеного', 'завершених', 'завершених')}` : 'ще немає завершених'}</div></div>`; })() : ''}
         <div class="kpi click" data-k="rep" role="button" tabindex="0" title="Клієнти, які вже були раніше й прийшли знову в цьому періоді (перерва до ${BACK_DAYS} днів) — відкрити список"><div class="l">Повторні клієнти</div><div class="v">${ret.rep.length}</div>${delta(ret.rep.length, prevRet.rep.length) || `<div class="d mut">${pct(ret.rep.length, seenCl)}% клієнтів періоду</div>`}</div>
         <div class="kpi click" data-k="back" role="button" tabindex="0" title="Клієнти, які не були понад 3 місяці (${BACK_DAYS}+ днів) і повернулись у цьому періоді — відкрити список"><div class="l">Повернуті клієнти</div><div class="v" style="color:var(--ok)">${ret.back.length}</div><div class="d mut">не були 3+ міс. і прийшли</div></div>
         <div class="kpi click hide" data-k="disc" id="k-disc" role="button" tabindex="0" title="Знижки при оплаті за період: скільки, на яку суму, хто і за що — відкрити список"><div class="l">Знижки</div><div class="v" id="k-disc-v" style="color:var(--warn)">—</div><div class="d mut" id="k-disc-d"></div></div>
@@ -398,6 +406,10 @@ const Admin = (() => {
                 <div class="xs mut ell">${dt(x.paid_at)} · ${esc(Staff.byId(x.staff_id)?.first_name || '')} · ${esc(x.note || 'без коментаря')}</div></div>
                 <div class="r sm"><div class="b">−${money(x.off)}</div><div class="xs mut">оплачено ${money(x.amount)}</div></div></div>`).join('') || '<div class="empty">За цей період знижок не було</div>') };
         }, after: (s) => $$('[data-cl]', s.el).forEach((x) => (x.onclick = () => x.dataset.cl && Staff.clientSheet(x.dataset.cl))) }),
+      photo: () => perSheet({ load: async (from, to) => { const all = await photoVis(from, to), l = all.filter((g) => g.miss);
+          return { title: `Візити без фото: ${l.length} з ${all.length}`, html: l.map((g) => `<div class="m-row click" data-cl="${g.a.client_id}" title="Відкрити картку клієнта"><div class="grow"><div class="b sm ell">${esc(one(g.a.clients)?.name || '—')} · ${esc(Staff.byId(g.a.staff_id)?.first_name || '')}</div>
+            <div class="xs mut ell">${dt(g.a.starts_at)}, ${fmtT(g.a.starts_at)} · ${esc(g.sv.filter(Boolean).join(', '))}</div><div class="ph-why xs">Без фото ${g.miss}: ${esc(g.why || 'причину не вказано')}</div></div></div>`).join('') || '<div class="empty">За цей період усі завершені візити з фото</div>' }; },
+        after: (s) => $$('[data-cl]', s.el).forEach((x) => (x.onclick = () => Staff.clientSheet(x.dataset.cl))) }),
       nudge: () => perSheet({ load: async (from, to) => {
           const { data: r, error } = await sb.rpc('nudge_stats', { p_from: from, p_to: to }); if (error) throw error;
           const KN = { renew: '✨ час оновити', promo: '🎁 знижка', back: '💛 скучили' };
@@ -926,13 +938,6 @@ const Admin = (() => {
         ${p.tg_chat_id ? '<span class="pill done" title="Сповіщення в Telegram підключено">Telegram ✓</span>' : ''}${!p.is_active ? '<span class="pill cancel">не працює</span>' : ''}${p.demo ? '<span class="pill g">приклад</span>' : ''}</div></div></a>`).join('')}</div>`;
     $('#t-off').onchange = (e) => { S().teamOff = e.target.checked; team(main); };
   }
-  async function resizeImg(file, max) {   // зменшити фото, зберігаючи пропорції
-    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); });
-    const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85));
-  }
   async function resizePhoto(file) {
     const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = URL.createObjectURL(file); });
     const c = document.createElement('canvas'), side = Math.min(img.width, img.height);
@@ -1114,9 +1119,9 @@ const Admin = (() => {
   }
 
   /* ================= НАЛАШТУВАННЯ ================= */
-  // журнал змін (лише власниці): audit_feed — послуги, персонал, налаштування, оплати, витрати + важливі дії із записами
+  // журнал змін (лише власниці): audit_feed — послуги, персонал, налаштування, оплати, витрати, видалені фото + важливі дії із записами
   function auditSheet() {
-    const AREAS = ['Записи', 'Послуги', 'Персонал', 'Оплати', 'Витрати', 'Зарплата', 'Налаштування', 'Клієнти'];
+    const AREAS = ['Записи', 'Послуги', 'Персонал', 'Оплати', 'Витрати', 'Зарплата', 'Налаштування', 'Клієнти', 'Фото'];
     const PER = [['1', 'Сьогодні'], ['7', '7 днів'], ['30', '30 днів'], ['90', '90 днів']];
     let days = '7', area = '', q = '', rows = null;
     const s = sheet({ title: '📜 Журнал змін', wide: true, body: `<div class="chips mb" id="au-p">${PER.map(([v, t]) => `<button class="chip ${v === days ? 'on' : ''}" data-p="${v}">${t}</button>`).join('')}</div>
@@ -1132,7 +1137,7 @@ const Admin = (() => {
     const load = async () => { rows = null; $('#au-l', s.el).innerHTML = '<div class="spin"></div>';
       const { data, error } = await sb.rpc('audit_feed', { p_from: addDays(today(), 1 - +days), p_to: today() });
       if (error) { $('#au-l', s.el).innerHTML = `<div class="empty">${/audit_feed|PGRST202/.test(error.message) ? 'Спершу потрібне оновлення бази 21' : esc(errMsg(error))}</div>`; return; }
-      rows = data || []; draw(); };
+      rows = (data || []).map((r) => ({ ...r, what: (r.what || '').replace(/\bphoto_on\b/, 'фото до і після') })); draw(); };
     $$('[data-p]', s.el).forEach((b) => (b.onclick = () => { days = b.dataset.p; $$('[data-p]', s.el).forEach((x) => x.classList.toggle('on', x === b)); load(); }));
     $$('[data-a]', s.el).forEach((b) => (b.onclick = () => { area = b.dataset.a; $$('[data-a]', s.el).forEach((x) => x.classList.toggle('on', x === b)); draw(); }));
     $('#au-q', s.el).oninput = (e) => { q = e.target.value.trim(); draw(); };
@@ -1176,7 +1181,9 @@ const Admin = (() => {
       <div class="card"><h3>Оплата</h3><label class="lb">Способи оплати</label><div class="chips" id="s-pm"></div>
         <div class="row mt"><input class="inp" id="s-pmn" placeholder="Новий спосіб, напр. Термінал"><button class="btn" id="s-pma" title="Додати спосіб оплати">${IC.plus}</button></div>
         <label class="lb" for="s-pl">Посилання для оплати за QR</label><input class="inp" id="s-pl" value="${esc(s.pay_link || '')}" placeholder="напр. посилання на банку Monobank">
-        <div class="hint">Коли майстер обирає оплату «QR», на екрані зʼявиться QR-код з цим посиланням.</div></div>
+        <div class="hint">Коли майстер обирає оплату «QR», на екрані зʼявиться QR-код з цим посиланням.</div>
+        ${'photo_on' in s ? `<label class="lb" for="s-pho">Фото до і після (фотозвітність)</label><select class="inp" id="s-pho" title="Чи просити фото роботи, коли майстриня завершує візит"><option value="1" ${s.photo_on ? 'selected' : ''}>просити при оплаті; без фото — вказати причину</option><option value="0" ${s.photo_on ? '' : 'selected'}>вимкнено</option></select>
+        <div class="hint">Фото бачать власниці й адмін, майстриня — лише своїх робіт. Видалити фото можуть лише власниці. Якщо вимкнути — зроблені фото зберігаються, але ховаються.</div>` : ''}</div>
       ${Staff.isOwner() ? `<div class="card"><h3>Журнал змін</h3>
         <div class="hint" style="margin-top:-4px">Хто й коли змінював ціни, послуги, персонал і ролі, налаштування, оплати й витрати, скасовував записи чи давав знижки. Бачать лише власниці.</div>
         <button class="btn wide mt" id="s-audit" title="Відкрити журнал змін за період">📜 Відкрити журнал</button></div>` : ''}
@@ -1331,6 +1338,7 @@ const Admin = (() => {
         cancel_hours: Math.max(0, +$('#s-ch', main).value || 0), stale_days: Math.max(7, +$('#s-sd', main).value || 60), remind_hours: rh.length ? rh : [24, 2],
         pay_methods: methods, pay_link: $('#s-pl', main).value.trim() || null, updated_at: new Date().toISOString() };
       if ($('#s-dh', main)) row.daily_hour = $('#s-dh', main).value === '' ? null : +$('#s-dh', main).value;
+      if ($('#s-pho', main)) row.photo_on = $('#s-pho', main).value === '1';
       if ($('#s-ro', main)) row.report_on = $('#s-ro', main).value === '1';
       if ($('#s-wo', main)) row.weekly_on = $('#s-wo', main).value === '1';
       if ($('#s-bko', main)) row.backup_on = $('#s-bko', main).value === '1';
