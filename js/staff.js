@@ -720,6 +720,8 @@ const Staff = (() => {
   const photoOn = () => !!S.settings?.photo_on;
   const PH = { before: 'До', after: 'Після' }, PH_MAX = 5, PH_WHY = ['Клієнтка відмовилась', 'Забула зробити', 'Послуга без фото'];
   const phMine = (staffId) => isBoss() || staffId === S.me.id;
+  // при закритті візиту фото просимо в усіх, крім власниць (Наталка, 22.12); додати їх самим можна в картці запису
+  const phNeed = (staffId) => byId(staffId)?.role !== 'owner';
   const phKey = (x) => `${x.client_id}|${x.staff_id}|${dayOf(x.starts_at)}`;
   const phMiss = (b) => (!b.before && !b.after ? '«до» і «після»' : !b.before ? '«до»' : !b.after ? '«після»' : '');
   async function phLoad(clientId, { staffId = null, day = null } = {}) {
@@ -785,11 +787,11 @@ const Staff = (() => {
   // фото у вікні оплати: окремо по кожній майстрині візиту; без «до» чи «після» — потрібна причина
   async function payPhotos(host, a, items) {
     if (!photoOn() || a.status !== 'booked' || dayOf(a.starts_at) > today()) return null;
-    const G = {}; items.filter((x) => phMine(x.staff_id)).forEach((x) => (G[x.staff_id] = G[x.staff_id] || { x: { ...x, client_id: a.client_id }, ids: [], why: '' }).ids.push(x.id));
-    const gs = Object.values(G); host.innerHTML = '<div class="spin"></div>';
+    const G = {}; items.filter((x) => phMine(x.staff_id) && phNeed(x.staff_id)).forEach((x) => (G[x.staff_id] = G[x.staff_id] || { x: { ...x, client_id: a.client_id }, ids: [], why: '' }).ids.push(x.id));
+    const gs = Object.values(G), many = new Set(items.map((x) => x.staff_id)).size > 1; if (!gs.length) return null; host.innerHTML = '<div class="spin"></div>';
     let rows; try { rows = await phLoad(a.client_id, { day: dayOf(a.starts_at) }); }
     catch (e) { host.innerHTML = `<div class="hint">📷 Фото зараз не завантажились — візит можна закрити без них, а фото додати пізніше в записі.</div>`; return null; }
-    host.innerHTML = gs.map((g) => `<div class="sect" data-pg="${g.x.staff_id}"><h3>📷 Фото роботи${gs.length > 1 ? ' — ' + esc(byId(g.x.staff_id)?.first_name || '') : ''}</h3><div data-pb></div><div data-pw class="hide"><div class="hint" data-pt></div>
+    host.innerHTML = gs.map((g) => `<div class="sect" data-pg="${g.x.staff_id}"><h3>📷 Фото роботи${many ? ' — ' + esc(byId(g.x.staff_id)?.first_name || '') : ''}</h3><div data-pb></div><div data-pw class="hide"><div class="hint" data-pt></div>
       <div class="chips mt">${PH_WHY.map((w) => `<button type="button" class="chip" data-w="${esc(w)}" title="Закрити без фото: ${esc(w.toLowerCase())}">${esc(w)}</button>`).join('')}</div><input class="inp mt" data-wi maxlength="200" placeholder="або своя причина"></div></div>`).join('');
     gs.forEach((g) => { const el = $(`[data-pg="${g.x.staff_id}"]`, host), wi = $('[data-wi]', el);
       const mark = () => { $$('[data-w]', el).forEach((b) => b.classList.toggle('on', b.dataset.w === g.why)); wi.classList.remove('err'); };
@@ -1728,5 +1730,5 @@ const Staff = (() => {
     }
   }
 
-  return { open, quick, pwLink, S, phMiss, phKey, phSign, photoBox, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
+  return { open, quick, pwLink, S, phMiss, phNeed, phKey, phSign, photoBox, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
 })();
