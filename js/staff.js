@@ -655,14 +655,16 @@ const Staff = (() => {
     if (day) q = q.gte('appointments.starts_at', kDate(day, 0).toISOString()).lt('appointments.starts_at', kDate(addDays(day, 1), 0).toISOString());
     const { data, error } = await q.order('created_at'); if (error) throw error;
     const rows = data.map((x) => ({ ...x, a: Array.isArray(x.appointments) ? x.appointments[0] : x.appointments })).filter((x) => x.a && phMine(x.a.staff_id));
-    if (rows.length) {
-      const { data: u, error: e2 } = await sb.storage.from('work').createSignedUrls(rows.map((x) => x.path), 3600); if (e2) throw e2;
-      const by = Object.fromEntries(u.map((x) => [x.path, x.signedUrl])); rows.forEach((x) => (x.url = by[x.path] || ''));
-    }
+    return phSign(rows);
+  }
+  async function phSign(rows) {   // тимчасові посилання (1 год) на фото із закритого сховища
+    if (!rows.length) return rows;
+    const { data: u, error } = await sb.storage.from('work').createSignedUrls(rows.map((x) => x.path), 3600); if (error) throw error;
+    const by = Object.fromEntries(u.map((x) => [x.path, x.signedUrl])); rows.forEach((x) => (x.url = by[x.path] || ''));
     return rows;
   }
-  // дві колонки «До» / «Після» з кнопкою «Додати»; a — запис, до якого прикріпляються нові фото
-  function photoBox(host, a, rows = [], onChange = () => {}) {
+  // дві колонки «До» / «Після» з кнопкою «Додати»; a — запис, до якого прикріпляються нові фото; ro — лише перегляд (фотозвітність на дашборді)
+  function photoBox(host, a, rows = [], onChange = () => {}, ro = false) {
     const load = { before: 0, after: 0 }, of = (k) => rows.filter((x) => x.kind === k), all = () => [...of('before'), ...of('after')];
     const cap = (x) => `${PH[x.kind]} · ${fmtDay(dayOf(a.starts_at), { day: 'numeric', month: 'short', year: 'numeric' })} · ${byId(a.staff_id)?.first_name || ''}`;
     const remove = async (x) => {
@@ -690,7 +692,7 @@ const Staff = (() => {
       const c = $(`[data-phc="${k}"]`, host), l = of(k); if (!c) return;
       c.innerHTML = `<div class="ph2-t">${PH[k]}${l.length ? ' <span style="color:var(--ok)">✓</span>' : ''}</div><div class="ph2-g">
         ${l.map((x) => `<button type="button" class="ph2-i" data-ph="${x.id}" title="Відкрити на весь екран"><img src="${esc(x.url)}" alt="Фото ${PH[k].toLowerCase()}" loading="lazy"></button>`).join('')}${'<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load[k])}
-        ${l.length + load[k] < PH_MAX ? `<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>` : ''}</div>`;
+        ${ro ? (l.length ? '' : '<span class="xs mut">немає фото</span>') : l.length + load[k] < PH_MAX ? `<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>` : ''}</div>`;
       $$('[data-ph]', c).forEach((b) => (b.onclick = () => { const L = all(), i = L.findIndex((x) => x.id === b.dataset.ph);
         lightbox(L.map((x) => x.url), i, { captions: L.map(cap), action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
       const inp = $('input', c); if (inp) inp.onchange = () => add(k, inp.files);
@@ -1638,5 +1640,5 @@ const Staff = (() => {
     }
   }
 
-  return { open, quick, pwLink, S, phMiss, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
+  return { open, quick, pwLink, S, phMiss, phKey, phSign, photoBox, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
 })();

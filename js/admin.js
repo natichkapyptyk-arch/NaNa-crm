@@ -139,6 +139,11 @@ const Admin = (() => {
       const G = {}; rows.forEach((a) => { const k = `${a.client_id}|${a.staff_id}|${dayOf(a.starts_at)}`, g = G[k] = G[k] || { a, sv: [], before: 0, after: 0, why: '' };
         g.sv.unshift(Staff.svcById(a.service_id)?.name || ''); g.a = a; (a.appt_photos || []).forEach((p) => g[p.kind]++); if (a.photo_skip) g.why = a.photo_skip; });
       return Object.values(G).map((g) => ({ ...g, miss: Staff.phMiss(g) })); };
+    // усі фото до / після за період, зібрані по приходах (клієнтка + майстриня + день), нові вгорі; посилання на самі фото беремо пізніше, порціями
+    const photoAll = async (from, to) => { const [f, t] = tsRange(from, to);
+      const rows = await qAll(() => sb.from('appt_photos').select('id,kind,path,created_at,appointment_id,appointments!inner(client_id,staff_id,starts_at,photo_skip,clients(name))').gte('appointments.starts_at', f).lt('appointments.starts_at', t).order('created_at').order('id'));
+      const G = {}; rows.forEach((r) => { const a = one(r.appointments); if (!a) return; const k = Staff.phKey(a), g = G[k] = G[k] || { k, x: { ...a, id: r.appointment_id }, name: one(a.clients)?.name || '—', rows: [], why: '' }; g.rows.push(r); if (a.photo_skip) g.why = a.photo_skip; });
+      return Object.values(G).sort((p, q) => Date.parse(q.x.starts_at) - Date.parse(p.x.starts_at)); };
     const visitsRange = async (from, to) => { const [f, t] = tsRange(from, to);
       const q = (cols) => qAll(() => sb.from('visits').select(cols).eq('demo', false).gte('created_at', f).lt('created_at', t).order('created_at', { ascending: false }));
       const base = 'id,created_at,source,client_id,clients(name,phone),appointments(starts_at,status,service_id,staff_id,price)';
@@ -171,7 +176,7 @@ const Admin = (() => {
     if (st.mode === 'month') { pFrom = monthRange(shiftMonth(st.month, -1))[0]; pTo = addDays(pFrom, len - 1); const pe = monthRange(shiftMonth(st.month, -1))[1]; if (pTo > pe) pTo = pe; }
     else { pFrom = addDays(st.from, -len); pTo = addDays(st.from, -1); }
     const [pf, pt] = tsRange(pFrom, pTo);
-    const [ap, pays, prevPays, prevAp, exp, over, blocks, cls, hist, vis, phv] = await Promise.all([
+    const [ap, pays, prevPays, prevAp, exp, over, blocks, cls, hist, vis, phv, pics] = await Promise.all([
       qAll(() => sb.from('appointments').select('id,visit_id,client_id,staff_id,service_id,starts_at,ends_at,price,status,demo,visits(source),clients(name)').gte('starts_at', f).lt('starts_at', t).order('starts_at')),
       qAll(() => sb.from('payments').select('id,appointment_id,staff_id,amount,method,commission,paid_at,appointments(starts_at,service_id,client_id,clients(name))').gte('paid_at', f).lt('paid_at', t).order('paid_at', { ascending: false })),
       qAll(() => sb.from('payments').select('amount,appointments(client_id,starts_at)').gte('paid_at', pf).lt('paid_at', pt)),
@@ -182,7 +187,8 @@ const Admin = (() => {
       qAll(() => sb.rpc('clients_stats')),
       qAll(() => sb.from('appointments').select('client_id,starts_at').eq('status', 'done').lt('starts_at', t).order('starts_at')),
       visitsRange(st.from, st.to).catch(() => []),
-      S().settings.photo_on ? photoVis(st.from, st.to).catch(() => null) : null]);
+      S().settings.photo_on ? photoVis(st.from, st.to).catch(() => null) : null,
+      S().settings.photo_on ? photoAll(st.from, st.to).catch(() => null) : null]);
     const body = $('#d-body'); if (!body) return;
     const rev = pays.reduce((a, p) => a + +p.amount, 0), prevRev = prevPays.reduce((a, p) => a + +p.amount, 0);
     const comm = pays.reduce((a, p) => a + +p.commission, 0), expSum = exp.reduce((a, x) => a + +x.amount, 0);
@@ -269,6 +275,7 @@ const Admin = (() => {
         ${phv ? (() => { const n = phv.filter((g) => g.miss).length; return `<div class="kpi click${n ? ' warn' : ''}" data-k="photo" role="button" tabindex="0" title="Завершені візити без фото «до» чи «після» і причина — відкрити список"><div class="l">Візити без фото</div><div class="v">${n}</div><div class="d mut">${phv.length ? `з ${phv.length} ${plural(phv.length, 'завершеного', 'завершених', 'завершених')}` : 'ще немає завершених'}</div></div>`; })() : ''}
         <div class="kpi click hide" data-k="nudge" id="k-nudge" role="button" tabindex="0" title="Повідомлення з бота «час оновити» / «знижка» за період і скільки клієнток після них записались (протягом 30 днів) — відкрити список"><div class="l">Повернення через бота</div><div class="v" id="k-nudge-v">—</div><div class="d mut" id="k-nudge-d"></div></div>
         <div class="kpi click" data-k="load" role="button" tabindex="0" title="Завантаженість кожного майстра — у таблиці «Майстри»"><div class="l">Завантаженість майстрів</div><div class="v">${load}%</div><div class="d mut" title="Зайнятий час / робочий час за графіком">${durTxt(busyMin())} з ${durTxt(av.tot)}</div></div>
+        ${pics ? `<div class="kpi click" data-k="pics" role="button" tabindex="0" title="Фото до і після за період — оберіть майстра й дивіться його роботи"><div class="l">Фотозвітність</div><div class="v">${pics.length}</div><div class="d mut">${plural(pics.length, 'візит', 'візити', 'візитів')} з фото до / після · за майстрами</div></div>` : ''}
       </div>
       <div class="hint grp-h" data-gr="">Натисніть «Фінанси» або «Клієнти» — відкриються плитки, графіки й таблиці.</div>
       <div class="dgrid">
@@ -342,15 +349,15 @@ const Admin = (() => {
     const perLabel = (P) => (P.mode === 'day' ? fmtDay(P.from, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
       : P.mode === 'month' ? `${MONTHS[+P.from.slice(5, 7) - 1]} ${P.from.slice(0, 4)}`
       : `${fmtDay(P.from, { day: 'numeric', month: 'short' })} — ${fmtDay(P.to, { day: 'numeric', month: 'short', year: 'numeric' })}`);
-    function perSheet({ load, after = () => {}, foot = '' }) {
+    function perSheet({ load, after = () => {}, foot = '', all = false }) {   // all — додати «Увесь час»
       let P = st.mode === 'month' ? { mode: 'month', from: st.from, to: st.to } : { mode: 'range', from: st.from, to: st.to }, seq = 0;
       const s = sheet({ title: '…', wide: true, body: `<div id="ps-p"></div><div id="ps-b"></div>`, foot });
       const inNow = () => P.from <= today() && today() <= P.to;
       const drawPer = () => {
-        $('#ps-p', s.el).innerHTML = `<div class="chips mb">${[['day', 'День'], ['week', 'Тиждень'], ['month', 'Місяць'], ['range', 'Від–до']].map(([k, n]) => `<button class="chip ${P.mode === k ? 'on' : ''}" data-pm2="${k}" title="Показати за період: ${n.toLowerCase()}">${n}</button>`).join('')}</div>`
-          + (P.mode === 'range' ? `<div class="row wrap mb" style="gap:6px"><input class="inp" type="date" data-pf2 value="${P.from}" style="width:auto;min-height:38px;padding:5px 8px" title="З якої дати"> — <input class="inp" type="date" data-pt2 value="${P.to}" style="width:auto;min-height:38px;padding:5px 8px" title="По яку дату"></div>`
+        $('#ps-p', s.el).innerHTML = `<div class="chips mb">${[['day', 'День'], ['week', 'Тиждень'], ['month', 'Місяць'], ['range', 'Від–до'], ...(all ? [['all', 'Увесь час']] : [])].map(([k, n]) => `<button class="chip ${P.mode === k ? 'on' : ''}" data-pm2="${k}" title="Показати за період: ${n.toLowerCase()}">${n}</button>`).join('')}</div>`
+          + (P.mode === 'all' ? '' : P.mode === 'range' ? `<div class="row wrap mb" style="gap:6px"><input class="inp" type="date" data-pf2 value="${P.from}" style="width:auto;min-height:38px;padding:5px 8px" title="З якої дати"> — <input class="inp" type="date" data-pt2 value="${P.to}" style="width:auto;min-height:38px;padding:5px 8px" title="По яку дату"></div>`
             : `<div class="row wrap mb" style="gap:8px"><button class="btn ico sm" data-sh="-1" title="Попередній період">${IC.back}</button><b style="min-width:160px;text-align:center;text-transform:capitalize">${esc(perLabel(P))}</b><button class="btn ico sm" data-sh="1" title="Наступний період">${IC.fwd}</button>${inNow() ? '' : '<button class="chip" data-now title="Повернутись до поточного дня / тижня / місяця">Сьогодні</button>'}</div>`);
-        $$('[data-pm2]', s.el).forEach((x) => (x.onclick = () => { const m = x.dataset.pm2; if (m === P.mode) return; P = m === 'range' ? { mode: 'range', from: P.from, to: P.to } : perOf(m, inNow() ? today() : P.from); run(); }));
+        $$('[data-pm2]', s.el).forEach((x) => (x.onclick = () => { const m = x.dataset.pm2; if (m === P.mode) return; const was = P.mode === 'all' ? perOf('month', today()) : P; P = m === 'all' ? { mode: 'all', from: '2020-01-01', to: today() } : m === 'range' ? { mode: 'range', from: was.from, to: was.to } : perOf(m, inNow() ? today() : P.from); run(); }));
         $$('[data-sh]', s.el).forEach((x) => (x.onclick = () => { const n = +x.dataset.sh; P = perOf(P.mode, P.mode === 'day' ? addDays(P.from, n) : P.mode === 'week' ? addDays(P.from, 7 * n) : shiftMonth(P.from.slice(0, 7), n) + '-01'); run(); }));
         const nb = $('[data-now]', s.el); if (nb) nb.onclick = () => { P = perOf(P.mode, today()); run(); };
         const pf = $('[data-pf2]', s.el), pt = $('[data-pt2]', s.el);
@@ -420,6 +427,41 @@ const Admin = (() => {
                 <div class="xs mut ell">${dt(x.paid_at)} · ${esc(Staff.byId(x.staff_id)?.first_name || '')} · ${esc(x.note || 'без коментаря')}</div></div>
                 <div class="r sm"><div class="b">−${money(x.off)}</div><div class="xs mut">оплачено ${money(x.amount)}</div></div></div>`).join('') || '<div class="empty">За цей період знижок не було</div>') };
         }, after: (s) => $$('[data-cl]', s.el).forEach((x) => (x.onclick = () => x.dataset.cl && Staff.clientSheet(x.dataset.cl))) }),
+      // фотозвітність: майстриня → її фото до / після за період
+      pics: () => { let mid = null, L = [], tok = 0;
+        const N = (l) => { const p = l.reduce((t, g) => t + g.rows.length, 0); return `${l.length} ${plural(l.length, 'візит', 'візити', 'візитів')} · ${p} фото`; };
+        const draw = async (s) => { const my = ++tok, h = $('#pg', s.el); if (!h) return;
+          $('.sh-h h2', s.el).textContent = 'Фотозвітність' + (mid ? ' — ' + (Staff.byId(mid)?.first_name || '') : '');
+          if (!mid) {
+            const ms = [...Staff.masters()]; L.forEach((g) => { const m = Staff.byId(g.x.staff_id); if (m && !ms.includes(m)) ms.push(m); });
+            h.innerHTML = '<div class="hint mb">Оберіть майстра, щоб побачити фото до і після.</div>' + ms.map((m) => { const l = L.filter((g) => g.x.staff_id === m.id);
+              return `<div class="m-row click" data-pm="${m.id}" role="button" tabindex="0" title="Показати фото: ${esc(fullName(m))}">${avatar(m, 's')}<div class="grow"><div class="b ell">${esc(fullName(m))}</div><div class="xs mut">${l.length ? N(l) : 'за цей період фото немає'}</div></div><div class="r mut">›</div></div>`; }).join('');
+            $$('[data-pm]', h).forEach((x) => { x.onclick = () => { mid = x.dataset.pm; draw(s); $('.sh-b', s.el).scrollTop = 0; }; x.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); x.onclick(); } }; });
+            return;
+          }
+          const l = L.filter((g) => g.x.staff_id === mid);
+          h.innerHTML = `<div class="row wrap mb" style="gap:10px"><button class="btn sm" data-pback title="Назад до списку майстрів">${IC.back} Усі майстри</button><span class="sm mut" data-pn>${N(l)}</span></div><div data-pl></div><div data-pm3></div>`;
+          $('[data-pback]', h).onclick = () => { mid = null; draw(s); };
+          const box = $('[data-pl]', h), more = $('[data-pm3]', h);
+          if (!l.length) { box.innerHTML = '<div class="empty">За цей період фото немає. Спробуйте «Увесь час».</div>'; return; }
+          const page = async (from) => { const part = l.slice(from, from + 20); more.innerHTML = '<div class="spin"></div>';
+            try {
+              const days = part.map((g) => dayOf(g.x.starts_at)).sort(), [f, t] = tsRange(days[0], days[days.length - 1]);
+              const [, sv] = await Promise.all([Staff.phSign(part.flatMap((g) => g.rows)),
+                qAll(() => sb.from('appointments').select('client_id,staff_id,service_id,starts_at').eq('staff_id', mid).in('client_id', [...new Set(part.map((g) => g.x.client_id))]).in('status', ['booked', 'done']).gte('starts_at', f).lt('starts_at', t).order('starts_at'))]);
+              if (my !== tok || !s.ov.isConnected) return;
+              part.forEach((g) => { const el = document.createElement('div'); el.className = 'ph-v';
+                const nm = sv.filter((a) => Staff.phKey(a) === g.k).map((a) => Staff.svcById(a.service_id)?.name).filter(Boolean).join(', ');
+                el.innerHTML = `<div class="b sm">${esc(fmtDay(dayOf(g.x.starts_at), { day: 'numeric', month: 'long', year: 'numeric' }))} · <button type="button" class="ph-cl" title="Відкрити картку клієнта">${esc(g.name)}</button></div><div class="xs mut">${esc(nm)}</div><div class="ph-why xs hide" data-ps></div><div data-pb></div>`;
+                box.appendChild(el); $('.ph-cl', el).onclick = () => Staff.clientSheet(g.x.client_id);
+                const upd = () => { const c = b.has(), m = Staff.phMiss(c), p = $('[data-ps]', el); p.classList.toggle('hide', !m || !g.why); p.textContent = `Без фото ${m}: ${g.why}`;
+                  if (!c.before && !c.after) { el.remove(); L.splice(L.indexOf(g), 1); } $('[data-pn]', h).textContent = N(L.filter((y) => y.x.staff_id === mid)); };
+                const b = Staff.photoBox($('[data-pb]', el), g.x, g.rows, () => upd(), true); upd(); });
+              const left = l.length - from - part.length; more.innerHTML = left > 0 ? `<button class="btn wide mt" data-pmore title="Показати старіші візити">Показати ще (лишилось ${left})</button>` : '';
+              if (left > 0) $('[data-pmore]', more).onclick = () => page(from + part.length);
+            } catch (e) { if (my !== tok) return; more.innerHTML = `<div class="empty">Фото не завантажились: ${esc(errMsg(e))}<div class="mt"><button class="btn" data-pre title="Спробувати ще раз">Спробувати ще раз</button></div></div>`; $('[data-pre]', more).onclick = () => page(from); } };
+          await page(0); };
+        return perSheet({ all: true, load: async (from, to) => { tok++; L = await photoAll(from, to); return { title: 'Фотозвітність', html: '<div id="pg"></div>' }; }, after: (s) => { draw(s); } }); },
       photo: () => perSheet({ load: async (from, to) => { const all = await photoVis(from, to), l = all.filter((g) => g.miss);
           return { title: `Візити без фото: ${l.length} з ${all.length}`, html: l.map((g) => `<div class="m-row click" data-cl="${g.a.client_id}" title="Відкрити картку клієнта"><div class="grow"><div class="b sm ell">${esc(one(g.a.clients)?.name || '—')} · ${esc(Staff.byId(g.a.staff_id)?.first_name || '')}</div>
             <div class="xs mut ell">${dt(g.a.starts_at)}, ${fmtT(g.a.starts_at)} · ${esc(g.sv.filter(Boolean).join(', '))}</div><div class="ph-why xs">Без фото ${g.miss}: ${esc(g.why || 'причину не вказано')}</div></div></div>`).join('') || '<div class="empty">За цей період усі завершені візити з фото</div>' }; },
