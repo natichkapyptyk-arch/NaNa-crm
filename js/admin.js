@@ -74,17 +74,20 @@ const Admin = (() => {
     return { html, bind };
   }
   const tsRange = (from, to) => [kDate(from, 0).toISOString(), kDate(addDays(to, 1), 0).toISOString()];
-  // чайові за період (update-38) — за днем закриття візиту, як і оплати: [{ id запису, staff_id, amount }]; null — база ще без чайових
+  // чайові за період (update-38) — за днем закриття візиту, як і оплати: [{ id запису, staff_id, amount, method }]; null — база ще без чайових
   // у виторг і відсоток не входять, у зарплату — повністю
-  async function tipsLoad(f, t, staffId) {
+  // byVisit — за днем самого візиту (каса дня у вікні візитів)
+  async function tipsLoad(f, t, staffId, byVisit) {
+    const col = byVisit ? 'appointments.starts_at' : 'appointments.payments.paid_at';
     try {
-      const l = await qAll(() => { let q = sb.from('tips').select('appointment_id,amount,appointments!inner(payments!inner(staff_id,paid_at))').gt('amount', 0).gte('appointments.payments.paid_at', f).lt('appointments.payments.paid_at', t);
+      const l = await qAll(() => { let q = sb.from('tips').select('*,appointments!inner(starts_at,payments!inner(staff_id,paid_at))').gt('amount', 0).gte(col, f).lt(col, t);
         if (staffId) q = q.eq('appointments.payments.staff_id', staffId); return q.order('appointment_id'); });
-      return l.map((x) => ({ id: x.appointment_id, amount: +x.amount, staff_id: one(one(x.appointments)?.payments)?.staff_id }));
+      return l.map((x) => ({ id: x.appointment_id, amount: +x.amount, method: x.method || '', staff_id: one(one(x.appointments)?.payments)?.staff_id }));
     } catch (e) { if (/PGRST20[05]|42P01/.test(e?.code || '')) return null; throw e; }
   }
   const tipOf = (l, id) => (l || []).reduce((a, x) => a + (id == null || x.staff_id === id ? x.amount : 0), 0);   // усього або однієї майстрині
   const tipMap = (l) => Object.fromEntries((l || []).map((x) => [x.id, x.amount]));   // за записом
+  const tipWay = (l) => (l || []).reduce((o, x) => ((o[x.method] = (o[x.method] || 0) + x.amount), o), {});   // за способом; '' — спосіб не вказано
   // знижки при оплаті за період (update-20): сума знижки = ціна послуги − оплачено; null — якщо база ще без знижок
   async function discLoad(from, to) {
     const [f, t] = tsRange(from, to);
@@ -204,7 +207,7 @@ const Admin = (() => {
     const body = $('#d-body'); if (!body) return;
     const rev = pays.reduce((a, p) => a + +p.amount, 0), prevRev = prevPays.reduce((a, p) => a + +p.amount, 0);
     const comm = pays.reduce((a, p) => a + +p.commission, 0), expSum = exp.reduce((a, x) => a + +x.amount, 0);
-    const tipAll = tipOf(tips), tipBy = tipMap(tips);
+    const tipAll = tipOf(tips), tipBy = tipMap(tips), tipHow = Object.fromEntries((tips || []).map((x) => [x.id, x.method])), tipW = tipWay(tips);
     const visits = payVis(pays), prevVisits = payVis(prevPays);
     const avg = visits ? rev / visits : 0, prevAvg = prevVisits ? prevRev / prevVisits : 0;
     const done = visN(ap.filter((a) => a.status === 'done')), prevDone = visN(prevAp.filter((a) => a.status === 'done'));
@@ -296,7 +299,8 @@ const Admin = (() => {
           <div class="bars">${bars}</div><div class="bars-x">${xl}</div>
           <div class="legend">${byMethod.map((x) => `<span><i style="background:${x.c}"></i>${esc(x.m)}</span>`).join('')}</div></div>
         <div class="card" data-gr="fin"><h3>Гроші за способами оплати</h3>${byMethod.map((x) => `<div class="hbar"><div class="t"><span>${esc(x.m)} <span class="mut">· ${x.n} ${plural(x.n, 'оплата', 'оплати', 'оплат')}</span></span><span>${money(x.sum)} · ${pct(x.sum, rev)}%</span></div>
-          <div class="tr"><i style="width:${pct(x.sum, rev)}%;background:${x.c}"></i></div></div>`).join('') || '<div class="empty">Оплат за період немає</div>'}
+          <div class="tr"><i style="width:${pct(x.sum, rev)}%;background:${x.c}"></i></div>${tipW[x.m] ? `<div class="xs mut" style="margin-top:4px">+ чайові ${money(tipW[x.m])} = отримано <b>${money(x.sum + tipW[x.m])}</b></div>` : ''}</div>`).join('') || '<div class="empty">Оплат за період немає</div>'}
+          ${Object.entries(tipW).filter(([m]) => !byMethod.some((x) => x.m === m)).sort((q, w) => !q[0] - !w[0]).map(([m, v]) => `<div class="row sp sm" style="padding:4px 0"><span>${m ? esc(m) + ' <span class="mut">· лише чайові</span>' : 'Чайові <span class="mut">· спосіб не вказано</span>'}</span><b>${money(v)}</b></div>`).join('')}
           ${exp.length || true ? `<div class="sect"><h3>Витрати: ${money(expSum)} <button class="btn sm" id="d-exp" title="Додати витрату (оренда, матеріали…)" style="margin-left:auto">${IC.plus} Витрата</button></h3>
             ${exp.slice(0, 6).map((x) => `<div class="row sp sm" style="padding:4px 0"><span>${esc(fmtDay(x.day, { day: 'numeric', month: 'short' }))} · ${esc(x.category)}${x.note ? ' · <span class="mut">' + esc(x.note) + '</span>' : ''}</span><b>${money(x.amount)}</b></div>`).join('') || '<div class="mut sm">Витрат не внесено</div>'}</div>` : ''}</div>
         <div class="card" data-gr="fin"><h3>Виторг за категоріями</h3>${ctList.map(([c, x], i) => `<div class="hbar click" data-ctg="${esc(c)}" title="Показати завершені візити: ${esc(c)}"><div class="t"><span class="ell">${esc(c)} <span class="mut">· ${x.n} ${plural(x.n, 'оплата', 'оплати', 'оплат')}</span></span><span class="nw">${money(x.r)} · ${pct(x.r, rev)}%</span></div><div class="tr"><i style="width:${(x.r / ctMax) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('') || '<div class="empty">Оплат за період немає</div>'}</div>
@@ -325,7 +329,7 @@ const Admin = (() => {
       const list = pays.filter((p) => !mf || p.method === mf);
       $('#d-tx').innerHTML = `<thead><tr><th>Дата</th><th>Клієнт</th><th>Послуга</th><th>Майстер</th><th>Оплата</th><th class="r">Сума</th><th class="r">Майстру</th></tr></thead><tbody>${list.map((p) => { const a = one(p.appointments);
         return `<tr><td class="nw">${esc(fmtDay(dayOf(p.paid_at), { day: 'numeric', month: 'short' }))}, ${fmtT(p.paid_at)}</td><td>${esc(one(a?.clients)?.name || '')}</td><td>${esc(Staff.svcById(a?.service_id)?.name || '')}</td>
-          <td>${esc(Staff.byId(p.staff_id)?.first_name || '')}</td><td><span class="pill g">${esc(p.method)}</span></td><td class="r b">${money(p.amount)}</td><td class="r">${money(p.commission)}${tipBy[p.appointment_id] ? `<div class="xs mut">+ чайові ${money(tipBy[p.appointment_id])}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">Немає транзакцій</td></tr>'}
+          <td>${esc(Staff.byId(p.staff_id)?.first_name || '')}</td><td><span class="pill g">${esc(p.method)}</span></td><td class="r b">${money(p.amount)}</td><td class="r">${money(p.commission)}${tipBy[p.appointment_id] ? `<div class="xs mut">+ чайові ${money(tipBy[p.appointment_id])}${tipHow[p.appointment_id] ? ' · ' + esc(tipHow[p.appointment_id]) : ''}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7" class="mut">Немає транзакцій</td></tr>'}
         <tr><td colspan="5" class="b">Разом</td><td class="r b">${money(list.reduce((a, p) => a + +p.amount, 0))}</td><td class="r b">${money(list.reduce((a, p) => a + +p.commission + (tipBy[p.appointment_id] || 0), 0))}</td></tr></tbody>`;
       $('#d-txm').innerHTML = list.slice(0, 200).map((p) => { const a = one(p.appointments);
         return `<div class="m-row"><div class="grow"><div class="b sm ell">${esc(one(a?.clients)?.name || '')} · ${esc(Staff.byId(p.staff_id)?.first_name || '')}</div>
@@ -337,8 +341,8 @@ const Admin = (() => {
     drawTx();
     $$('[data-mf]', body).forEach((b) => (b.onclick = () => { mf = b.dataset.mf; $$('[data-mf]', body).forEach((x) => x.classList.toggle('on', x === b)); drawTx(); }));
     $('#d-csv').onclick = () => {
-      const rows = [['Дата', 'Час', 'Клієнт', 'Послуга', 'Майстер', 'Спосіб оплати', 'Сума', 'Майстру', ...(tips ? ['Чайові'] : [])]].concat(pays.filter((p) => !mf || p.method === mf).map((p) => { const a = one(p.appointments);
-        return [dayOf(p.paid_at), fmtT(p.paid_at), one(a?.clients)?.name || '', Staff.svcById(a?.service_id)?.name || '', fullName(Staff.byId(p.staff_id) || {}), p.method, p.amount, p.commission, ...(tips ? [tipBy[p.appointment_id] || 0] : [])]; }));
+      const rows = [['Дата', 'Час', 'Клієнт', 'Послуга', 'Майстер', 'Спосіб оплати', 'Сума', 'Майстру', ...(tips ? ['Чайові', 'Спосіб чайових'] : [])]].concat(pays.filter((p) => !mf || p.method === mf).map((p) => { const a = one(p.appointments);
+        return [dayOf(p.paid_at), fmtT(p.paid_at), one(a?.clients)?.name || '', Staff.svcById(a?.service_id)?.name || '', fullName(Staff.byId(p.staff_id) || {}), p.method, p.amount, p.commission, ...(tips ? [tipBy[p.appointment_id] || 0, tipHow[p.appointment_id] || ''] : [])]; }));
       const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `nana-transakcii-${st.from}_${st.to}.csv`; a.click();
     };
@@ -390,7 +394,7 @@ const Admin = (() => {
     const ord = (c) => Math.min(...S().services.filter((x) => x.category === c).map((x) => +x.sort || 0), 9999);
     const sumP = (l) => l.reduce((t, a) => t + +a.price, 0);
     const catSheet = (titleOf, statuses, start = '') => { let cur = start;
-      perSheet({ load: async (from, to) => { const list = await apRange(from, to, statuses); return { title: titleOf(list), list, html: `<div class="chips scroll mb" id="cs-cats"></div><div id="cs-pay"></div><div id="cs-list"></div>` }; },
+      perSheet({ load: async (from, to) => { const [list, tl] = await Promise.all([apRange(from, to, statuses), tipsLoad(...tsRange(from, to), null, true)]); return { title: titleOf(list), list, tl, html: `<div class="chips scroll mb" id="cs-cats"></div><div id="cs-pay"></div><div id="cs-list"></div>` }; },
         after: (s, r) => { const list = r.list, cats = [...new Set(list.map(catOf))].sort((a, b) => ord(a) - ord(b) || a.localeCompare(b, 'uk'));
           if (cur && !cats.includes(cur)) cur = '';
           const draw = () => {
@@ -400,10 +404,11 @@ const Admin = (() => {
               return `<div class="s-cat" style="display:flex;justify-content:space-between"><span>${esc(c)} · ${l.length}</span><span>${money(sumP(l))}</span></div>${apList(l)}`; };
             $('#cs-list', s.el).innerHTML = list.length ? (cur ? catBlock(cur) : cats.map(catBlock).join('')) : apList([]);
             // каса: скільки чим заплатили (для звірки наприкінці дня)
-            const paid = (cur ? list.filter((a) => catOf(a) === cur) : list).map((a) => one(a.payments)).filter(Boolean), by = {};
-            paid.forEach((p) => (by[p.method] = (by[p.method] || 0) + +p.amount));
+            const shown = (cur ? list.filter((a) => catOf(a) === cur) : list).filter((a) => one(a.payments)), paid = shown.map((a) => one(a.payments)), by = {};
+            const tl = (r.tl || []).filter((x) => shown.some((a) => a.id === x.id)), tw = tipWay(tl), tAll = tipOf(tl);
+            paid.forEach((p) => (by[p.method] = (by[p.method] || 0) + +p.amount)); Object.keys(tw).forEach((m) => { if (m) by[m] = by[m] || 0; });
             const tot = paid.reduce((t, p) => t + +p.amount, 0);
-            $('#cs-pay', s.el).innerHTML = paid.length ? `<div class="pay-sum" title="Скільки отримано кожним способом оплати${cur ? ' — лише ' + esc(cur) : ''}">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([m, v]) => `<span>${payPill({ method: m }).replace('class="pill g pay-m"', 'class="ps-m"')}<b>${money(v)}</b></span>`).join('')}<span class="ps-tot">Разом <b>${money(tot)}</b></span></div>` : '';
+            $('#cs-pay', s.el).innerHTML = paid.length ? `<div class="pay-sum" title="Скільки отримано кожним способом оплати${cur ? ' — лише ' + esc(cur) : ''}">${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([m, v]) => `<span>${payPill({ method: m }).replace('class="pill g pay-m"', 'class="ps-m"')}<b>${money(v)}</b>${tw[m] ? `<span class="mut">+ чайові ${money(tw[m])} =</span><b>${money(v + tw[m])}</b>` : ''}</span>`).join('')}${tw[''] ? `<span class="mut">Чайові, спосіб не вказано: <b>${money(tw[''])}</b></span>` : ''}<span class="ps-tot">Разом <b>${money(tot)}</b>${tAll ? `<span class="mut">+ чайові ${money(tAll)} =</span><b>${money(tot + tAll)}</b>` : ''}</span></div>` : '';
             $$('[data-cc]', s.el).forEach((b) => (b.onclick = () => { cur = b.dataset.cc; draw(); }));
             $$('[data-cl]', s.el).forEach((x) => (x.onclick = () => Staff.clientSheet(x.dataset.cl)));
           };

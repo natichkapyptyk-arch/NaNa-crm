@@ -594,7 +594,7 @@ const Staff = (() => {
     note.onchange = async () => { const { error } = await sb.from('appointments').update({ note: note.value.trim() || null }).eq('id', a.id); if (error) toast(errMsg(error), 'bad'); else { a.note = note.value.trim(); toast('Нотатку збережено'); } };
     $('#a-cl', s.el).onclick = () => { s.close(); clientSheet(c.id); };
     const sb1 = $('#a-svc', s.el); if (sb1) sb1.onclick = () => changeSvcSheet(a, () => { s.close(); refresh(); });
-    let tips = null;   // чайові послуг цього візиту (update-38)
+    let tips = null, tipHow = {};   // чайові послуг цього візиту (update-38) і їхній спосіб (update-39)
     // усі послуги цього візиту (як в EasyWeek): список + нова послуга стає одразу після останньої
     // прибрати послугу з візиту: власниця/адмін — будь-яку (і оплачену), майстриня — свою або записану нею, поки не оплачена
     const canRm = (x) => isBoss() || (x.status === 'booked' && (x.staff_id === S.me.id || (!!x.created_by && x.created_by === S.me.user_id)));
@@ -615,12 +615,12 @@ const Staff = (() => {
           toast(`«${nm}» прибрано з візиту`); s.close(); refresh(); }); })); });
     // чайові: кнопка й рядки в картці
     if (mine && ['booked', 'done'].includes(a.status)) vq.then(({ data: vis }) => tipLoad([...new Set([a.id, ...(vis || []).map((x) => x.id)])])).then((r) => {
-      if (!r?.ok || !s.ov.isConnected) return; tips = r.t;
+      if (!r?.ok || !s.ov.isConnected) return; tips = r.t; tipHow = r.m;
       const tb = $('#a-tip', s.el), draw = () => { const v = +tips[a.id] || 0, all = Object.values(tips).reduce((q, x) => q + x, 0), vt = $('#a-vt', s.el);
-        $$('[data-tp]', s.el).forEach((x) => x.classList.toggle('hide', !v)); $('#a-tpv', s.el).textContent = money(v);
+        $$('[data-tp]', s.el).forEach((x) => x.classList.toggle('hide', !v)); $('#a-tpv', s.el).textContent = money(v) + (tipHow[a.id] ? ' · ' + tipHow[a.id] : '');
         if (tb) { tb.classList.remove('hide'); tb.textContent = v ? `💵 Чайові: ${money(v)}` : '💵 Чайові'; }
         if (vt) { vt.classList.toggle('hide', !all); vt.innerHTML = `<span>Чайові</span><span>${money(all)}</span>`; } };
-      if (tb) tb.onclick = () => tipSheet(a, +tips[a.id] || 0, (v) => { tips[a.id] = v; draw(); });
+      if (tb) tb.onclick = () => tipSheet(a, +tips[a.id] || 0, tipHow[a.id], r.how, (v, m) => { tips[a.id] = v; tipHow[a.id] = m; draw(); });
       draw(); });
     // фото до / після: з дня візиту; майстриня — у своїх записах
     if (photoOn() && phMine(a.staff_id) && ['booked', 'done'].includes(a.status) && dayOf(a.starts_at) <= today()) phLoad(a.client_id, { staffId: a.staff_id, day: dayOf(a.starts_at) }).then((rows) => {
@@ -656,48 +656,61 @@ const Staff = (() => {
   // працює після update-38 (таблиця tips, функція tip_set). Чайові належать майстрині повністю: у суму оплати й виторг не входять,
   // у зарплату потрапляють, коли візит закрито. Після закриття змінює лише власниця або адмін.
   const TIPV = [50, 100, 200, 300], TIPMAX = 100000;
-  async function tipLoad(ids) {   // { ok, t: { id запису: сума } }; old — база ще без чайових
-    const { data, error } = await sb.from('tips').select('appointment_id,amount').in('appointment_id', ids);
+  async function tipLoad(ids) {   // { ok, t: { id запису: сума }, m: { id запису: спосіб }, how: чи є в базі спосіб (update-39) }; old — база ще без чайових
+    const [{ data, error }, h] = await Promise.all([sb.from('tips').select('*').in('appointment_id', ids), sb.from('tips').select('method').limit(1)]);
     if (error) return { ok: false, old: /PGRST20[05]|42P01/.test(error.code || '') };
-    return { ok: true, t: Object.fromEntries(data.map((x) => [x.appointment_id, +x.amount])) };
+    if (h.error && h.error.code !== '42703') return { ok: false, old: false };
+    return { ok: true, how: !h.error, t: Object.fromEntries(data.map((x) => [x.appointment_id, +x.amount])), m: Object.fromEntries(data.map((x) => [x.appointment_id, x.method || ''])) };
   }
+  const tipSave = (id, n, m, how) => sb.rpc('tip_set', how ? { p_appt: id, p_amount: n, p_method: n ? m : null } : { p_appt: id, p_amount: n });
+  // способи — ті самі, що в оплаті; cur — спосіб, якого вже немає в налаштуваннях, але ним внесено
+  const tipWays = (cur) => { const l = S.settings.pay_methods?.length ? S.settings.pay_methods : ['Готівка']; return cur && !l.includes(cur) ? [...l, cur] : l; };
+  const wayChips = (cur, sid = '') => `<div class="chips">${tipWays(cur).map((x) => `<button type="button" class="chip${x === cur ? ' on y' : ''}" data-tw="${esc(x)}" data-ts="${sid}" title="Чайові залишили так: ${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   const tipBad = (i) => i.validity.badInput || !(+i.value >= 0 && +i.value <= TIPMAX);
   const tipChips = (sid = '') => `<div class="chips">${TIPV.map((p) => `<button type="button" class="chip" data-tv="${p}" data-ts="${sid}" title="Чайові ${p} ₴">${p}</button>`).join('')}</div>`;
-  function tipSheet(a, v, done) {
-    const m = byId(a.staff_id);
+  function tipSheet(a, v, way, how, done) {   // way — спосіб; якщо ще не вказано, а візит оплачено — той самий, що в оплаті
+    const m = byId(a.staff_id); let w = way || a.payments?.method || (tipWays().length === 1 ? tipWays()[0] : '');
     const s = sheet({ title: 'Чайові', body: `<div class="sm mut mb">${esc(a.clients?.name || '')} · ${esc(svcById(a.service_id)?.name || '')} · ${esc(m?.first_name || '')}</div>
       <label class="lb" for="t-v">Скільки залишили, ₴</label><input class="inp" id="t-v" type="number" inputmode="decimal" min="0" max="${TIPMAX}" step="1" value="${v || ''}" placeholder="0" style="font-size:22px;font-weight:800" autofocus>
       <div class="mt">${tipChips()}</div>
+      ${how ? `<label class="lb">Як залишили</label><div id="t-w">${wayChips(w)}</div>` : ''}
       <div class="hint mt">Повністю йдуть у зарплату майстрині, відсоток не береться. У суму оплати й виторг салону не входять.${a.status === 'booked' ? ' У зарплаті зʼявляться, коли візит буде закрито.' : ''}</div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button>${v ? '<button class="btn red" id="t-rm" title="Прибрати внесені чайові">Прибрати</button>' : ''}<button class="btn pri" id="t-ok" title="Зберегти чайові">✓ Зберегти</button>` });
     const inp = $('#t-v', s.el); $('[data-x2]', s.el).onclick = s.close;
     $$('[data-tv]', s.el).forEach((b) => (b.onclick = () => { inp.value = b.dataset.tv; inp.classList.remove('err'); }));
+    $$('[data-tw]', s.el).forEach((b) => (b.onclick = () => { w = b.dataset.tw; $$('[data-tw]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); }));
     inp.oninput = () => inp.classList.remove('err'); inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#t-ok', s.el).click(); } };
-    const save = (b, n) => busy(b, async () => { const { error } = await sb.rpc('tip_set', { p_appt: a.id, p_amount: n });
+    const save = (b, n) => busy(b, async () => { const { error } = await tipSave(a.id, n, w, how);
       if (error) return toast('Чайові не збережено: ' + errMsg(error), 'bad', 5000);
-      s.close(); toast(n ? `Чайові ${money(n)} збережено` : 'Чайові прибрано'); done(n); });
-    $('#t-ok', s.el).onclick = (e) => { if (tipBad(inp) || (!+inp.value && !v)) { inp.classList.add('err'); return toast('Вкажіть суму чайових', 'bad'); } save(e.currentTarget, +inp.value); };
+      s.close(); toast(n ? `Чайові ${money(n)} збережено` : 'Чайові прибрано'); done(n, n && how ? w : ''); });
+    $('#t-ok', s.el).onclick = (e) => { if (tipBad(inp) || (!+inp.value && !v)) { inp.classList.add('err'); return toast('Вкажіть суму чайових', 'bad'); }
+      if (how && +inp.value && !w) return toast('Оберіть, як залишили чайові', 'bad'); save(e.currentTarget, +inp.value); };
     const rm = $('#t-rm', s.el); if (rm) rm.onclick = (e) => save(e.currentTarget, 0);
   }
   // чайові у вікні оплати: одне поле на майстриню; зберігаються до закриття візиту (потім майстриня змінити вже не може)
-  function tipPay(host, items, onChange) {
-    let t = null; const sids = [...new Set(items.map((x) => x.staff_id))], of = (sid) => items.filter((x) => x.staff_id === sid);
+  // спосіб чайових — як в оплаті, доки не вибрали інший; payWay() — вибраний спосіб оплати
+  function tipPay(host, items, onChange, payWay) {
+    let t = null, tm = {}, how = false; const pick = {}, way = (sid) => pick[sid] || payWay(); const sids = [...new Set(items.map((x) => x.staff_id))], of = (sid) => items.filter((x) => x.staff_id === sid);
     const inp = (sid) => $(`[data-ti="${sid}"]`, host), val = (sid) => +inp(sid)?.value || 0;
     const ready = tipLoad(items.map((x) => x.id)).then((r) => { if (!host.isConnected) return;
       if (!r.ok) { if (!r.old) host.innerHTML = '<div class="hint mt">💵 Чайові зараз не завантажились. Щоб їх внести, закрийте це вікно й відкрийте ще раз.</div>'; return; }
-      t = r.t;
+      t = r.t; tm = r.m; how = r.how; sids.forEach((sid) => { const x = of(sid).find((y) => t[y.id] && tm[y.id]); if (x) pick[sid] = tm[x.id]; });
       host.innerHTML = `<label class="lb">Чайові майстрині, ₴</label>${sids.map((sid) => { const v = of(sid).reduce((q, x) => q + (t[x.id] || 0), 0);
-        return `<div class="disc tip-ln">${sids.length > 1 ? `<b class="sm">${esc(byId(sid)?.first_name || '')}</b>` : ''}<input class="inp" type="number" inputmode="decimal" min="0" max="${TIPMAX}" step="1" data-ti="${sid}" value="${v || ''}" placeholder="0" aria-label="Чайові: ${esc(byId(sid)?.first_name || '')}" title="Скільки залишили: ${esc(byId(sid)?.first_name || '')}">${tipChips(sid)}</div>`; }).join('')}
+        return `<div class="disc tip-ln">${sids.length > 1 ? `<b class="sm">${esc(byId(sid)?.first_name || '')}</b>` : ''}<input class="inp" type="number" inputmode="decimal" min="0" max="${TIPMAX}" step="1" data-ti="${sid}" value="${v || ''}" placeholder="0" aria-label="Чайові: ${esc(byId(sid)?.first_name || '')}" title="Скільки залишили: ${esc(byId(sid)?.first_name || '')}">${tipChips(sid)}</div>${how ? `<div class="tip-w hide" data-tl="${sid}"></div>` : ''}`; }).join('')}
         <div class="hint">Йдуть майстрині повністю, понад суму оплати. Якщо не залишили — нічого не пишіть.</div>`;
       $$('[data-tv]', host).forEach((b) => (b.onclick = () => { const i = inp(b.dataset.ts); i.value = b.dataset.tv; i.oninput(); }));
       $$('[data-ti]', host).forEach((i) => (i.oninput = () => { i.classList.remove('err'); onChange(); })); onChange(); }).catch(() => {});
-    return { val,
+    // рядок «Як залишили» зʼявляється, коли внесено суму
+    const sync = () => $$('[data-tl]', host).forEach((el) => { const sid = el.dataset.tl, w = way(sid); el.classList.toggle('hide', !val(sid));
+      if (el.dataset.cur === w) return; el.dataset.cur = w; el.innerHTML = `<span class="xs mut">Як залишили:</span>${wayChips(w, sid)}`;
+      $$('[data-tw]', el).forEach((b) => (b.onclick = () => { pick[sid] = b.dataset.tw; sync(); })); });
+    return { val, sync,
       check() { const b = $$('[data-ti]', host).find(tipBad); if (b) { b.classList.add('err'); toast('Перевірте суму чайових', 'bad'); } return !b; },
       async save(ids) { await ready; if (!t) return null;   // повертає помилку або null
         for (const sid of sids) { const sel = of(sid).filter((x) => ids.includes(x.id)); if (!sel.length) continue;
           const to = sel.find((x) => t[x.id]) || sel[0], v = val(sid);
-          for (const x of of(sid)) { const n = x === to ? v : 0; if ((t[x.id] || 0) === n) continue;
-            const { error } = await sb.rpc('tip_set', { p_appt: x.id, p_amount: n }); if (error) return error; t[x.id] = n; } }
+          for (const x of of(sid)) { const n = x === to ? v : 0, w = way(sid); if ((t[x.id] || 0) === n && (!n || !how || tm[x.id] === w)) continue;
+            const { error } = await tipSave(x.id, n, w, how); if (error) return error; t[x.id] = n; tm[x.id] = n ? w : ''; } }
         return null; } };
   }
 
@@ -863,7 +876,7 @@ const Staff = (() => {
     let tp = null;
     const sel = () => items.filter((x) => $(`[data-pv="${x.id}"]`, s.el).checked).map((x) => ({ x, v: $(`[data-pa="${x.id}"]`, s.el).value }));
     const upd = async () => {
-      const l = sel(); const tot = l.reduce((t, r) => t + (+r.v || 0), 0);
+      tp?.sync(); const l = sel(); const tot = l.reduce((t, r) => t + (+r.v || 0), 0);
       $('#pv-sum', s.el).textContent = money(tot) + (l.length < items.length ? ` · ${l.length} з ${items.length}` : '');
       const per = {}; l.forEach((r) => (per[r.x.staff_id] = (per[r.x.staff_id] || 0) + Math.round((+r.v || 0) * payPct(r.x.staff_id)) / 100));
       $('#pv-co', s.el).textContent = Object.entries(per).map(([id, m]) => `${byId(id)?.first_name || ''} ${money(m)}${tp?.val(id) ? ` + чайові ${money(tp.val(id))}` : ''}`).join(' · ') || '—';
@@ -872,7 +885,7 @@ const Staff = (() => {
       if (/qr|apple|google|картк/i.test(method) && S.settings.pay_link) box.innerHTML = `<div class="qr-box">${await qrSvg(S.settings.pay_link)}</div><div class="hint" style="text-align:center">Клієнт сканує камерою телефону</div>`; else box.innerHTML = '';
     };
     $$('[data-pv],[data-pa]', s.el).forEach((x) => (x.oninput = x.onchange = upd)); upd();
-    tp = tipPay($('#p-tip', s.el), items, upd);
+    tp = tipPay($('#p-tip', s.el), items, upd, () => method);
     const phw = payPhotos($('#p-ph', s.el), a, items).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
@@ -914,12 +927,12 @@ const Staff = (() => {
     const dsc = discWire(s, (p) => { am.value = Math.round((+a.price || 0) * (100 - p) / 100); pUsed = !!pp && p === pp;
       $('#d-h', s.el).textContent = p === FREE ? `🎁 Безкоштовно: до оплати 0 ₴ (ціна ${money(a.price)}). Напишіть вище, чому.` : p ? `Ціна ${money(a.price)} − ${p}% = ${money(+am.value)} (знижка ${money((+a.price || 0) - +am.value)})` : ''; upd(); });
     const upd = async () => {
-      $('#p-co', s.el).textContent = money(Math.round((+am.value || 0) * payPct(a.staff_id)) / 100) + (tp?.val(a.staff_id) ? ` + чайові ${money(tp.val(a.staff_id))}` : '');
+      tp?.sync(); $('#p-co', s.el).textContent = money(Math.round((+am.value || 0) * payPct(a.staff_id)) / 100) + (tp?.val(a.staff_id) ? ` + чайові ${money(tp.val(a.staff_id))}` : '');
       const box = $('#p-qr', s.el);
       if (/qr|apple|google|картк/i.test(method) && S.settings.pay_link) { box.innerHTML = `<div class="qr-box">${await qrSvg(S.settings.pay_link)}</div><div class="hint" style="text-align:center">Клієнт сканує камерою телефону</div>`; }
       else box.innerHTML = '';
     };
-    am.oninput = upd; upd(); tp = tipPay($('#p-tip', s.el), [a], upd);
+    am.oninput = upd; upd(); tp = tipPay($('#p-tip', s.el), [a], upd, () => method);
     const phw = payPhotos($('#p-ph', s.el), a, [a]).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
