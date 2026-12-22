@@ -171,9 +171,14 @@ async function periodStats(fa: string, ta: string) {
   const ap = await pageAll(() => db.from('appointments').select('client_id, staff_id, starts_at, status').eq('demo', false).in('status', ['done', 'cancel', 'noshow']).gte('starts_at', fa).lt('starts_at', ta));
   const { count: newCl } = await db.from('clients').select('id', { count: 'exact', head: true }).eq('demo', false).gte('created_at', fa).lt('created_at', ta);
   const done = ap.filter((a: any) => a.status === 'done');
-  const per: Record<string, { rev: number; com: number; vis: Set<string> }> = {};
-  pays.forEach((x: any) => { const m = (per[x.staff_id] ||= { rev: 0, com: 0, vis: new Set() }); m.rev += +x.amount; m.com += +x.commission; });
-  done.forEach((a: any) => { (per[a.staff_id] ||= { rev: 0, com: 0, vis: new Set() }).vis.add(a.client_id + '|' + kDay(new Date(a.starts_at))); });
+  // чайові (update-38): майстрині повністю, у виторг не входять; якщо таблиці ще немає — без них
+  const tips = await pageAll(() => db.from('tips').select('amount, appointment_id, appointments!inner(demo, payments!inner(staff_id, paid_at))').gt('amount', 0).eq('appointments.demo', false)
+    .gte('appointments.payments.paid_at', fa).lt('appointments.payments.paid_at', ta).order('appointment_id')).catch(() => [] as any[]);
+  const per: Record<string, { rev: number; com: number; tip: number; vis: Set<string> }> = {};
+  pays.forEach((x: any) => { const m = (per[x.staff_id] ||= { rev: 0, com: 0, tip: 0, vis: new Set() }); m.rev += +x.amount; m.com += +x.commission; });
+  const first = (x: any) => (Array.isArray(x) ? x[0] : x);
+  tips.forEach((x: any) => { const id = first(first(x.appointments)?.payments)?.staff_id; if (id) (per[id] ||= { rev: 0, com: 0, tip: 0, vis: new Set() }).tip += +x.amount; });
+  done.forEach((a: any) => { (per[a.staff_id] ||= { rev: 0, com: 0, tip: 0, vis: new Set() }).vis.add(a.client_id + '|' + kDay(new Date(a.starts_at))); });
   return {
     rev: pays.reduce((t: number, x: any) => t + +x.amount, 0),
     visits: new Set(done.map((a: any) => a.client_id + '|' + kDay(new Date(a.starts_at)))).size,
@@ -228,17 +233,18 @@ async function monthlyReport(from: string, to: string, chats: number[]) {
   const pmName = MONTHS_GEN[+pmFrom.slice(5, 7) - 1], vs = whole ? `до ${pmName.replace(/ень$/, 'ня').replace(/ий$/, 'ого').replace(/ад$/, 'ада')}` : `до тих самих днів ${pmName.replace(/ень$/, 'ня').replace(/ий$/, 'ого').replace(/ад$/, 'ада')}`;
   // аркуш «Майстри»
   const { data: staffRows } = await db.from('staff').select('id, first_name, last_name, sort').order('sort');
-  const mHead = ['Майстер', 'Виторг, ₴', 'Візитів', 'Середній чек, ₴', 'Заробіток майстра, ₴'];
+  const mHead = ['Майстер', 'Виторг, ₴', 'Візитів', 'Середній чек, ₴', 'Заробіток майстра, ₴', 'Чайові, ₴', 'До виплати, ₴'];
   const mRows = (staffRows ?? []).map((m: any) => { const p = S1.per[m.id]; if (!p || (!p.rev && !p.vis.size)) return null;
-    return [[m.first_name, m.last_name].filter(Boolean).join(' '), Math.round(p.rev), p.vis.size, p.vis.size ? Math.round(p.rev / p.vis.size) : 0, Math.round(p.com)]; })
+    return [[m.first_name, m.last_name].filter(Boolean).join(' '), Math.round(p.rev), p.vis.size, p.vis.size ? Math.round(p.rev / p.vis.size) : 0, Math.round(p.com), Math.round(p.tip), Math.round(p.com + p.tip)]; })
     .filter(Boolean).sort((a: any, b: any) => b[1] - a[1]) as any[];
-  mRows.push(['Разом', Math.round(S1.rev), S1.visits, S1.visits ? Math.round(S1.rev / S1.visits) : 0, Math.round(Object.values(S1.per).reduce((t, p) => t + p.com, 0))]);
-  const ws2 = XLSX.utils.aoa_to_sheet([mHead, ...mRows]); ws2['!cols'] = [24, 14, 10, 16, 20].map((w) => ({ wch: w }));
+  const sumOf = (f: (p: { com: number; tip: number }) => number) => Math.round(Object.values(S1.per).reduce((t, p) => t + f(p), 0));
+  mRows.push(['Разом', Math.round(S1.rev), S1.visits, S1.visits ? Math.round(S1.rev / S1.visits) : 0, sumOf((p) => p.com), sumOf((p) => p.tip), sumOf((p) => p.com + p.tip)]);
+  const ws2 = XLSX.utils.aoa_to_sheet([mHead, ...mRows]); ws2['!cols'] = [24, 14, 10, 16, 20, 12, 14].map((w) => ({ wch: w }));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Клієнти'); XLSX.utils.book_append_sheet(wb, ws2, 'Майстри');
   const file = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
   const label = whole ? `${MONTHS_GEN[+from.slice(5, 7) - 1]} ${from.slice(0, 4)}` : `${from.split('-').reverse().join('.')}–${to.split('-').reverse().join('.')}`;
   const caption = `📊 Звіт NaNa studio за ${label}\n💰 Виторг: ${money(S1.rev)}${cmp(S1.rev, S0.rev, vs)}\n✅ Візитів: ${S1.visits}${dif(S1.visits, S0.visits, vs)}\n👩 Клієнток: ${S1.clients}\n🆕 Нових клієнтів: ${S1.newCl}${dif(S1.newCl, S0.newCl, vs)}`
-    + `\n\nУ файлі: «Клієнти» — хто був у салоні, від найранішої дати; «Майстри» — виторг, візити, середній чек.`;
+    + `\n\nУ файлі: «Клієнти» — хто був у салоні, від найранішої дати; «Майстри» — виторг, візити, середній чек, заробіток і чайові.`;
   const name = `NaNa клієнти ${from.split('-').reverse().join('.')}–${to.split('-').reverse().join('.')}.xlsx`;
   let sent = 0;
   for (const chat of chats) {
@@ -256,7 +262,7 @@ const BACKUP_TABLES: [string, string][] = [
   ['clients', 'Клієнти'], ['visits', 'Візити'], ['appointments', 'Записи'], ['payments', 'Оплати'], ['services', 'Послуги'],
   ['master_services', 'Послуги майстрів'], ['staff', 'Персонал'], ['staff_pay', 'Відсотки'], ['work_hours', 'Графік'],
   ['day_overrides', 'Зміни графіка'], ['blocks', 'Блоки часу'], ['month_open', 'Відкриті місяці'], ['expenses', 'Витрати'],
-  ['settings', 'Налаштування'], ['appt_log', 'Історія записів'],
+  ['settings', 'Налаштування'], ['appt_log', 'Історія записів'], ['salary_payouts', 'Виплати зарплати'], ['tips', 'Чайові'],
 ];
 const SECRET_COLS = new Set(['tg_link']);   // посилання підключення Telegram у копію не кладемо
 async function backup(chats: number[]) {

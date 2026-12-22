@@ -577,14 +577,15 @@ const Staff = (() => {
     const s = sheet({ title: esc(sv?.name || 'Запис'), body: `
       <div class="row wrap mb"><span class="pill ${a.status}">${STATUS[a.status]}</span>${a.visits?.confirmed_at && a.status === 'booked' ? `<span class="pill done" title="Натиснув(ла) «Так, я буду» в нагадуванні">✅ підтвердив(ла) ${esc(relDay(dayOf(a.visits.confirmed_at)).toLowerCase())}, ${fmtT(a.visits.confirmed_at)}</span>` : ''}${a.visits?.source === 'online' ? '<span class="pill i">записався(лась) онлайн</span>' : ''}${a.status === 'booked' && promoOf(c, dayOf(a.starts_at)) ? `<span class="pill w" title="Знижка із запрошення в Telegram-боті — врахуйте під час оплати">🎁 −${c.promo_pct}% до ${esc(fmtDay(c.promo_until, { day: 'numeric', month: 'short' }))}</span>` : ''}${a.demo ? '<span class="pill g" title="Демо-запис — можна видалити в Налаштуваннях">демо</span>' : ''}</div>
       <dl class="kv"><dt>Коли</dt><dd>${esc(fmtDay(dayOf(a.starts_at), { weekday: 'long', day: 'numeric', month: 'long' }))}, ${fmtT(a.starts_at)}–${fmtT(a.ends_at)}</dd>
-        <dt>Майстер</dt><dd>${esc(fullName(m || {}))}</dd><dt>Ціна</dt><dd>${money(a.price)}</dd>
+        <dt>Майстер</dt><dd>${esc(fullName(m || {}))}</dd><dt>Ціна</dt><dd>${money(a.price)}</dd><dt class="hide" data-tp>Чайові</dt><dd class="hide" data-tp id="a-tpv"></dd>
         ${who ? `<dt>Записав(ла)</dt><dd>${esc(who)}${a.created_at ? ` · ${esc(relDay(dayOf(a.created_at)))}, ${fmtT(a.created_at)}` : ''}</dd>` : ''}
         ${pay ? `<dt>Оплачено</dt><dd>${money(pay.amount)} · ${esc(pay.method)}${+pay.discount_pct ? ` · <span class="disc-tag" title="Знижка при оплаті">−${+pay.discount_pct}%${pay.discount_note ? ' — ' + esc(pay.discount_note) : ''}</span>` : ''}</dd>` : ''}
         ${a.cancel_reason ? `<dt>Причина</dt><dd>${esc(a.cancel_reason)}</dd>` : ''}${a.cancelled_by ? `<dt>Скасував(ла)</dt><dd>${a.cancelled_by === 'client' ? 'клієнт онлайн' : 'салон'}</dd>` : ''}
         ${a.visits?.comment ? `<dt>Коментар</dt><dd>${esc(a.visits.comment)}</dd>` : ''}</dl><div id="a-visit"></div><div id="a-ph"></div><div id="a-log"></div>
       ${mine && ['booked', 'done'].includes(a.status) ? `<div class="row wrap mt" style="gap:8px">
         ${a.status === 'booked' || isBoss() ? `<button class="btn sm" id="a-svc" title="Якщо фактично зробили іншу послугу — змінити її, ціну й тривалість">✎ Змінити послугу</button>` : ''}
-        <button class="btn sm" id="a-add" title="Додати до цього візиту ще одну послугу (одразу після цієї)">${IC.plus} Додати послугу</button></div>` : ''}
+        <button class="btn sm" id="a-add" title="Додати до цього візиту ще одну послугу (одразу після цієї)">${IC.plus} Додати послугу</button>
+        ${a.status === 'booked' || isBoss() ? '<button class="btn sm hide" id="a-tip" title="Скільки клієнтка залишила майстрині — повністю йде в її зарплату"></button>' : ''}</div>` : ''}
       <div class="sect"><h3>${esc(c.name || '')} <a class="btn sm ghost" href="javascript:void 0" id="a-cl" title="Відкрити картку клієнта з історією візитів">картка ${IC.fwd.replace('width="20" height="20"', 'width="14" height="14"')}</a></h3>
         <div class="sm">${esc(fmtPhone(c.phone))} · зручно: <b>${esc(CONTACTS[c.contact]?.[0] || 'дзвінок')}</b>${c.instagram ? ' · ' + igLink(c.instagram, true) : ''}</div>${c.note ? `<div class="hint">📝 ${esc(c.note)}</div>` : ''}${contactLinks(c)}${a.status === 'booked' && Date.parse(a.starts_at) > nowMs() ? `<div class="row wrap mt" style="gap:8px">${c.tg_chat_id ? `<span class="pill done" title="Клієнт(ка) отримує нагадування й підтверджує візит у Telegram автоматично">🔔 бот підключено</span>` : S.settings.tg_bot ? `<button class="btn sm pri" id="a-bot" title="Надіслати клієнтці підтвердження запису з посиланням на бота — далі нагадування приходитимуть самі">${IC.tg} Надіслати посилання на бота</button>` : ''}<button class="btn sm" id="a-rem" title="Готовий текст нагадування для Viber, Telegram або SMS">${IC.bell} Нагадати про візит</button></div>` : ''}</div>
       <label class="lb mt" for="a-note">Нотатка до запису</label><textarea class="inp" id="a-note" rows="2" placeholder="Видно лише персоналу" ${mine ? '' : 'disabled'}>${esc(a.note || '')}</textarea>`,
@@ -593,6 +594,7 @@ const Staff = (() => {
     note.onchange = async () => { const { error } = await sb.from('appointments').update({ note: note.value.trim() || null }).eq('id', a.id); if (error) toast(errMsg(error), 'bad'); else { a.note = note.value.trim(); toast('Нотатку збережено'); } };
     $('#a-cl', s.el).onclick = () => { s.close(); clientSheet(c.id); };
     const sb1 = $('#a-svc', s.el); if (sb1) sb1.onclick = () => changeSvcSheet(a, () => { s.close(); refresh(); });
+    let tips = null;   // чайові послуг цього візиту (update-38)
     // усі послуги цього візиту (як в EasyWeek): список + нова послуга стає одразу після останньої
     // прибрати послугу з візиту: власниця/адмін — будь-яку (і оплачену), майстриня — свою або записану нею, поки не оплачена
     const canRm = (x) => isBoss() || (x.status === 'booked' && (x.staff_id === S.me.id || (!!x.created_by && x.created_by === S.me.user_id)));
@@ -601,16 +603,25 @@ const Staff = (() => {
       $('#a-visit', s.el).innerHTML = `<div class="sect" style="margin-top:12px"><h3 style="margin-bottom:6px">Послуги у візиті <span class="pill g">${vis.length}</span></h3>${vis.map((x) => `<div class="vis-ln ${x.id === a.id ? 'on' : ''}" ${x.id === a.id ? '' : `data-vis="${x.id}" title="Відкрити цю послугу"`}>
         <div class="grow"><div class="b ell">${esc(svcById(x.service_id)?.name || '')}</div><div class="xs mut">${fmtT(x.starts_at)}–${fmtT(x.ends_at)} · ${esc(byId(x.staff_id)?.first_name || '')}${x.status === 'done' ? ' · <span style="color:var(--ok)">оплачено</span>' : ''}</div></div><b class="nw">${money(x.price)}</b>
         ${canRm(x) ? `<button class="btn ghost ico sm vis-rm" data-vrm="${x.id}" title="Прибрати цю послугу з візиту">🗑</button>` : ''}</div>`).join('')}
-        <div class="row sp sm b" style="padding:6px 2px 0"><span>Разом</span><span>${money(vis.reduce((t, x) => t + +x.price, 0))}</span></div></div>`;
+        <div class="row sp sm b" style="padding:6px 2px 0"><span>Разом</span><span>${money(vis.reduce((t, x) => t + +x.price, 0))}</span></div><div class="row sp sm mut hide" id="a-vt" style="padding:2px 2px 0"></div></div>`;
       $$('[data-vis]', s.el).forEach((r) => (r.onclick = () => { const o = (S.dayAppts || []).find((x) => x.id === r.dataset.vis); if (o) { s.close(); openAppt(o); } }));
       $$('[data-vrm]', s.el).forEach((b) => (b.onclick = async (e) => { e.stopPropagation();
         const x = vis.find((y) => y.id === b.dataset.vrm), nm = svcById(x.service_id)?.name || 'послугу';
-        const sub = (x.status === 'done' ? `Оплата ${money(x.price)} за неї теж прибереться з виторгу й заробітку. ` : '') + 'Решта послуг у візиті залишиться.';
+        const sub = (x.status === 'done' ? `Оплата ${money(x.price)} за неї теж прибереться з виторгу й заробітку. ` : '') + (tips?.[x.id] ? `Чайові ${money(tips[x.id])}, внесені до неї, в зарплату не потраплять. ` : '') + 'Решта послуг у візиті залишиться.';
         if (!(await confirmBox(`Прибрати «${nm}» з візиту?`, { ok: 'Прибрати', danger: true, sub }))) return;
         await busy(b, async () => {
           const { error } = await sb.rpc('appt_status', { p_appt: x.id, p_status: 'cancel', p_reason: 'Прибрано з візиту' });
           if (error) return toast(errMsg(error), 'bad', 5000);
           toast(`«${nm}» прибрано з візиту`); s.close(); refresh(); }); })); });
+    // чайові: кнопка й рядки в картці
+    if (mine && ['booked', 'done'].includes(a.status)) vq.then(({ data: vis }) => tipLoad([...new Set([a.id, ...(vis || []).map((x) => x.id)])])).then((r) => {
+      if (!r?.ok || !s.ov.isConnected) return; tips = r.t;
+      const tb = $('#a-tip', s.el), draw = () => { const v = +tips[a.id] || 0, all = Object.values(tips).reduce((q, x) => q + x, 0), vt = $('#a-vt', s.el);
+        $$('[data-tp]', s.el).forEach((x) => x.classList.toggle('hide', !v)); $('#a-tpv', s.el).textContent = money(v);
+        if (tb) { tb.classList.remove('hide'); tb.textContent = v ? `💵 Чайові: ${money(v)}` : '💵 Чайові'; }
+        if (vt) { vt.classList.toggle('hide', !all); vt.innerHTML = `<span>Чайові</span><span>${money(all)}</span>`; } };
+      if (tb) tb.onclick = () => tipSheet(a, +tips[a.id] || 0, (v) => { tips[a.id] = v; draw(); });
+      draw(); });
     // фото до / після: з дня візиту; майстриня — у своїх записах
     if (photoOn() && phMine(a.staff_id) && ['booked', 'done'].includes(a.status) && dayOf(a.starts_at) <= today()) phLoad(a.client_id, { staffId: a.staff_id, day: dayOf(a.starts_at) }).then((rows) => {
       if (!s.ov.isConnected) return;
@@ -641,6 +652,55 @@ const Staff = (() => {
       });
     }));
   }
+  /* ================= чайові ================= */
+  // працює після update-38 (таблиця tips, функція tip_set). Чайові належать майстрині повністю: у суму оплати й виторг не входять,
+  // у зарплату потрапляють, коли візит закрито. Після закриття змінює лише власниця або адмін.
+  const TIPV = [50, 100, 200, 300], TIPMAX = 100000;
+  async function tipLoad(ids) {   // { ok, t: { id запису: сума } }; old — база ще без чайових
+    const { data, error } = await sb.from('tips').select('appointment_id,amount').in('appointment_id', ids);
+    if (error) return { ok: false, old: /PGRST20[05]|42P01/.test(error.code || '') };
+    return { ok: true, t: Object.fromEntries(data.map((x) => [x.appointment_id, +x.amount])) };
+  }
+  const tipBad = (i) => i.validity.badInput || !(+i.value >= 0 && +i.value <= TIPMAX);
+  const tipChips = (sid = '') => `<div class="chips">${TIPV.map((p) => `<button type="button" class="chip" data-tv="${p}" data-ts="${sid}" title="Чайові ${p} ₴">${p}</button>`).join('')}</div>`;
+  function tipSheet(a, v, done) {
+    const m = byId(a.staff_id);
+    const s = sheet({ title: 'Чайові', body: `<div class="sm mut mb">${esc(a.clients?.name || '')} · ${esc(svcById(a.service_id)?.name || '')} · ${esc(m?.first_name || '')}</div>
+      <label class="lb" for="t-v">Скільки залишили, ₴</label><input class="inp" id="t-v" type="number" inputmode="decimal" min="0" max="${TIPMAX}" step="1" value="${v || ''}" placeholder="0" style="font-size:22px;font-weight:800" autofocus>
+      <div class="mt">${tipChips()}</div>
+      <div class="hint mt">Повністю йдуть у зарплату майстрині, відсоток не береться. У суму оплати й виторг салону не входять.${a.status === 'booked' ? ' У зарплаті зʼявляться, коли візит буде закрито.' : ''}</div>`,
+      foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button>${v ? '<button class="btn red" id="t-rm" title="Прибрати внесені чайові">Прибрати</button>' : ''}<button class="btn pri" id="t-ok" title="Зберегти чайові">✓ Зберегти</button>` });
+    const inp = $('#t-v', s.el); $('[data-x2]', s.el).onclick = s.close;
+    $$('[data-tv]', s.el).forEach((b) => (b.onclick = () => { inp.value = b.dataset.tv; inp.classList.remove('err'); }));
+    inp.oninput = () => inp.classList.remove('err'); inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#t-ok', s.el).click(); } };
+    const save = (b, n) => busy(b, async () => { const { error } = await sb.rpc('tip_set', { p_appt: a.id, p_amount: n });
+      if (error) return toast('Чайові не збережено: ' + errMsg(error), 'bad', 5000);
+      s.close(); toast(n ? `Чайові ${money(n)} збережено` : 'Чайові прибрано'); done(n); });
+    $('#t-ok', s.el).onclick = (e) => { if (tipBad(inp) || (!+inp.value && !v)) { inp.classList.add('err'); return toast('Вкажіть суму чайових', 'bad'); } save(e.currentTarget, +inp.value); };
+    const rm = $('#t-rm', s.el); if (rm) rm.onclick = (e) => save(e.currentTarget, 0);
+  }
+  // чайові у вікні оплати: одне поле на майстриню; зберігаються до закриття візиту (потім майстриня змінити вже не може)
+  function tipPay(host, items, onChange) {
+    let t = null; const sids = [...new Set(items.map((x) => x.staff_id))], of = (sid) => items.filter((x) => x.staff_id === sid);
+    const inp = (sid) => $(`[data-ti="${sid}"]`, host), val = (sid) => +inp(sid)?.value || 0;
+    const ready = tipLoad(items.map((x) => x.id)).then((r) => { if (!host.isConnected) return;
+      if (!r.ok) { if (!r.old) host.innerHTML = '<div class="hint mt">💵 Чайові зараз не завантажились. Щоб їх внести, закрийте це вікно й відкрийте ще раз.</div>'; return; }
+      t = r.t;
+      host.innerHTML = `<label class="lb">Чайові майстрині, ₴</label>${sids.map((sid) => { const v = of(sid).reduce((q, x) => q + (t[x.id] || 0), 0);
+        return `<div class="disc tip-ln">${sids.length > 1 ? `<b class="sm">${esc(byId(sid)?.first_name || '')}</b>` : ''}<input class="inp" type="number" inputmode="decimal" min="0" max="${TIPMAX}" step="1" data-ti="${sid}" value="${v || ''}" placeholder="0" aria-label="Чайові: ${esc(byId(sid)?.first_name || '')}" title="Скільки залишили: ${esc(byId(sid)?.first_name || '')}">${tipChips(sid)}</div>`; }).join('')}
+        <div class="hint">Йдуть майстрині повністю, понад суму оплати. Якщо не залишили — нічого не пишіть.</div>`;
+      $$('[data-tv]', host).forEach((b) => (b.onclick = () => { const i = inp(b.dataset.ts); i.value = b.dataset.tv; i.oninput(); }));
+      $$('[data-ti]', host).forEach((i) => (i.oninput = () => { i.classList.remove('err'); onChange(); })); onChange(); }).catch(() => {});
+    return { val,
+      check() { const b = $$('[data-ti]', host).find(tipBad); if (b) { b.classList.add('err'); toast('Перевірте суму чайових', 'bad'); } return !b; },
+      async save(ids) { await ready; if (!t) return null;   // повертає помилку або null
+        for (const sid of sids) { const sel = of(sid).filter((x) => ids.includes(x.id)); if (!sel.length) continue;
+          const to = sel.find((x) => t[x.id]) || sel[0], v = val(sid);
+          for (const x of of(sid)) { const n = x === to ? v : 0; if ((t[x.id] || 0) === n) continue;
+            const { error } = await sb.rpc('tip_set', { p_appt: x.id, p_amount: n }); if (error) return error; t[x.id] = n; } }
+        return null; } };
+  }
+
   /* ================= фотозвітність: фото до / після ================= */
   // працює після update-36 (settings.photo_on). Фото — у закритому сховищі work: відкриваються лише за тимчасовим посиланням.
   // Один набір — на прихід клієнтки до майстрині (клієнтка + майстриня + день), навіть якщо послуг кілька.
@@ -798,19 +858,21 @@ const Staff = (() => {
       <div class="hint">Суму кожної послуги можна змінити, якщо була знижка чи доплата.${others.length ? ` Послуги інших майстрів (${others.map((x) => esc(svcById(x.service_id)?.name || '')).join(', ')}) завершують вони.` : ''}</div>
       <label class="lb">Спосіб оплати</label><div class="chips" id="p-m">${methods.map((x) => `<button class="chip ${x === method ? 'on y' : ''}" data-m="${esc(x)}" title="Оплата: ${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <div id="p-qr" class="mt"></div>
-      <div class="hint mt">Майстрам: <b id="pv-co"></b></div><div id="p-ph"></div>`,
+      <div id="p-tip"></div><div class="hint mt">Майстрам: <b id="pv-co"></b></div><div id="p-ph"></div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="p-ok" title="Завершити й оплатити обрані послуги (Ctrl/⌘+Enter)">✓ Зберегти</button>` });
+    let tp = null;
     const sel = () => items.filter((x) => $(`[data-pv="${x.id}"]`, s.el).checked).map((x) => ({ x, v: $(`[data-pa="${x.id}"]`, s.el).value }));
     const upd = async () => {
       const l = sel(); const tot = l.reduce((t, r) => t + (+r.v || 0), 0);
       $('#pv-sum', s.el).textContent = money(tot) + (l.length < items.length ? ` · ${l.length} з ${items.length}` : '');
       const per = {}; l.forEach((r) => (per[r.x.staff_id] = (per[r.x.staff_id] || 0) + Math.round((+r.v || 0) * payPct(r.x.staff_id)) / 100));
-      $('#pv-co', s.el).textContent = Object.entries(per).map(([id, m]) => `${byId(id)?.first_name || ''} ${money(m)}`).join(' · ') || '—';
+      $('#pv-co', s.el).textContent = Object.entries(per).map(([id, m]) => `${byId(id)?.first_name || ''} ${money(m)}${tp?.val(id) ? ` + чайові ${money(tp.val(id))}` : ''}`).join(' · ') || '—';
       $('#p-ok', s.el).textContent = l.length ? `✓ Зберегти · ${money(tot)}` : '✓ Зберегти';
       const box = $('#p-qr', s.el);
       if (/qr|apple|google|картк/i.test(method) && S.settings.pay_link) box.innerHTML = `<div class="qr-box">${await qrSvg(S.settings.pay_link)}</div><div class="hint" style="text-align:center">Клієнт сканує камерою телефону</div>`; else box.innerHTML = '';
     };
     $$('[data-pv],[data-pa]', s.el).forEach((x) => (x.oninput = x.onchange = upd)); upd();
+    tp = tipPay($('#p-tip', s.el), items, upd);
     const phw = payPhotos($('#p-ph', s.el), a, items).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
@@ -823,7 +885,9 @@ const Staff = (() => {
       const l = sel(); if (!l.length) return toast('Позначте хоча б одну послугу', 'bad');
       if (dsc.pct() && !dsc.note()) return dsc.bad();
       const bad = l.filter((r) => r.v === '' || !(+r.v >= 0)); if (bad.length) { bad.forEach((r) => $(`[data-pa="${r.x.id}"]`, s.el).classList.add('err')); return toast('Перевірте суми', 'bad'); }
+      if (!tp.check()) return;
       const ph = await phw; if (ph && !ph.check(l.map((r) => r.x.id))) return;
+      const te = await tp.save(l.map((r) => r.x.id)); if (te) return toast('Чайові не збережено: ' + errMsg(te), 'bad', 5000);
       let ok = 0, sum = 0;
       for (const r of l) { const { error } = await sb.rpc('appt_status', { p_appt: r.x.id, p_status: 'done', p_amount: +r.v, p_method: method });
         if (error) { toast(`${svcById(r.x.service_id)?.name}: ${errMsg(error)}`, 'bad', 6000); break; } ok++; sum += +r.v; }
@@ -844,18 +908,18 @@ const Staff = (() => {
       <div class="hint">Ціна послуги: ${money(a.price)}. Суму можна змінити й вручну (доплата, округлення).</div>
       <label class="lb">Спосіб оплати</label><div class="chips" id="p-m">${methods.map((x) => `<button class="chip ${x === method ? 'on y' : ''}" data-m="${esc(x)}" title="Оплата: ${esc(x)}">${esc(x)}</button>`).join('')}</div>
       <div id="p-qr" class="mt"></div>
-      <div class="hint mt" ${seesMoney() || a.staff_id === S.me.id ? '' : 'hidden'}>Майстру: ${payPct(a.staff_id)}% = <b id="p-co"></b></div><div id="p-ph"></div>`,
+      <div id="p-tip"></div><div class="hint mt" ${seesMoney() || a.staff_id === S.me.id ? '' : 'hidden'}>Майстру: ${payPct(a.staff_id)}% = <b id="p-co"></b></div><div id="p-ph"></div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="p-ok" title="Зберегти оплату й завершити запис (Ctrl/⌘+Enter)">✓ Зберегти</button>` });
-    const am = $('#p-am', s.el);
+    const am = $('#p-am', s.el); let tp = null;
     const dsc = discWire(s, (p) => { am.value = Math.round((+a.price || 0) * (100 - p) / 100); pUsed = !!pp && p === pp;
       $('#d-h', s.el).textContent = p === FREE ? `🎁 Безкоштовно: до оплати 0 ₴ (ціна ${money(a.price)}). Напишіть вище, чому.` : p ? `Ціна ${money(a.price)} − ${p}% = ${money(+am.value)} (знижка ${money((+a.price || 0) - +am.value)})` : ''; upd(); });
     const upd = async () => {
-      $('#p-co', s.el).textContent = money(Math.round((+am.value || 0) * payPct(a.staff_id)) / 100);
+      $('#p-co', s.el).textContent = money(Math.round((+am.value || 0) * payPct(a.staff_id)) / 100) + (tp?.val(a.staff_id) ? ` + чайові ${money(tp.val(a.staff_id))}` : '');
       const box = $('#p-qr', s.el);
       if (/qr|apple|google|картк/i.test(method) && S.settings.pay_link) { box.innerHTML = `<div class="qr-box">${await qrSvg(S.settings.pay_link)}</div><div class="hint" style="text-align:center">Клієнт сканує камерою телефону</div>`; }
       else box.innerHTML = '';
     };
-    am.oninput = upd; upd();
+    am.oninput = upd; upd(); tp = tipPay($('#p-tip', s.el), [a], upd);
     const phw = payPhotos($('#p-ph', s.el), a, [a]).catch(() => null);
     $$('[data-m]', s.el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('[data-m]', s.el).forEach((x) => { x.classList.toggle('on', x === b); x.classList.toggle('y', x === b); }); upd(); }));
     $('[data-x2]', s.el).onclick = s.close;
@@ -864,7 +928,9 @@ const Staff = (() => {
     $('#p-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       const v = +am.value; if (!(v >= 0) || am.value === '') { am.classList.add('err'); return; }
       if (dsc.pct() && !dsc.note()) return dsc.bad();
+      if (!tp.check()) return;
       const ph = await phw; if (ph && !ph.check([a.id])) return;
+      const te = await tp.save([a.id]); if (te) return toast('Чайові не збережено: ' + errMsg(te), 'bad', 5000);
       const { error } = await sb.rpc('appt_status', { p_appt: a.id, p_status: 'done', p_amount: v, p_method: method });
       if (error) return toast(errMsg(error), 'bad', 5000);
       if (ph) await ph.save([a.id]);

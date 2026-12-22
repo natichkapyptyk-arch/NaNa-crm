@@ -694,6 +694,7 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointe
 .disc{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .disc .chips{margin:0}
 .disc-own{display:flex;align-items:center;gap:4px} .disc-own .inp{width:74px;min-height:38px;padding:6px 10px} .disc-own span{font-weight:700;color:var(--mut)}
+.tip-ln{margin-bottom:8px} .tip-ln>b{min-width:92px} .tip-ln .inp{width:110px;flex:none;font-weight:700}
 .disc-tag{color:var(--warn);font-weight:600}
 
 /* налаштування: картка Telegram-бота */
