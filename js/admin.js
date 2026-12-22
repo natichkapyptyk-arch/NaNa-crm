@@ -141,7 +141,7 @@ const Admin = (() => {
       return Object.values(G).map((g) => ({ ...g, miss: Staff.phMiss(g) })); };
     // усі фото до / після за період, зібрані по приходах (клієнтка + майстриня + день), нові вгорі; посилання на самі фото беремо пізніше, порціями
     const photoAll = async (from, to) => { const [f, t] = tsRange(from, to);
-      const rows = await qAll(() => sb.from('appt_photos').select('id,kind,path,created_at,appointment_id,appointments!inner(client_id,staff_id,starts_at,photo_skip,clients(name))').gte('appointments.starts_at', f).lt('appointments.starts_at', t).order('created_at').order('id'));
+      const rows = await qAll(() => sb.from('appt_photos').select('*,appointments!inner(client_id,staff_id,starts_at,photo_skip,clients(name))').gte('appointments.starts_at', f).lt('appointments.starts_at', t).order('created_at').order('id'));
       const G = {}; rows.forEach((r) => { const a = one(r.appointments); if (!a) return; const k = Staff.phKey(a), g = G[k] = G[k] || { k, x: { ...a, id: r.appointment_id }, name: one(a.clients)?.name || '—', rows: [], why: '' }; g.rows.push(r); if (a.photo_skip) g.why = a.photo_skip; });
       return Object.values(G).sort((p, q) => Date.parse(q.x.starts_at) - Date.parse(p.x.starts_at)); };
     const visitsRange = async (from, to) => { const [f, t] = tsRange(from, to);

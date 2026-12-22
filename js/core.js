@@ -273,7 +273,19 @@ document.addEventListener('click', (e) => { const x = e.target.closest && e.targ
   const i = x.parentElement.querySelector('input'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); x.hidden = true; });
 new MutationObserver(() => document.querySelectorAll('.search:not([data-sx])').forEach(srchSync)).observe(document.documentElement, { childList: true, subtree: true });
 // перегляд фото на весь екран: гортання (стрілки, свайп, клавіші ← →), натиск — збільшити вдвічі, ✕ / Esc / тап повз — закрити
-function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   // action: { label, title, danger, fn(i) }
+// повернуте фото окремою картинкою (сам файл не змінюється): так на повному екрані працюють і розмір, і збільшення
+async function rotImg(url, deg) {
+  const b = await fetch(url).then((r) => (r.ok ? r : Promise.reject(new Error('HTTP ' + r.status)))).catch(() => fetch(url, { cache: 'reload' })).then((r) => r.blob()), u = URL.createObjectURL(b);
+  try {
+    const im = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = u; });
+    const side = deg % 180 !== 0, c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = side ? im.height : im.width; c.height = side ? im.width : im.height;
+    g.translate(c.width / 2, c.height / 2); g.rotate((deg * Math.PI) / 180); g.drawImage(im, -im.width / 2, -im.height / 2);
+    return URL.createObjectURL(await new Promise((ok, bad) => c.toBlob((x) => (x ? ok(x) : bad(new Error('blob'))), 'image/jpeg', 0.92)));
+  } finally { URL.revokeObjectURL(u); }
+}
+// action: { label, title, danger, fn(i) }; rotate: { deg(i) — 0/90/180/270, set(i, deg) — є кнопка «Повернути» }
+function lightbox(urls, start = 0, { captions = null, action = null, rotate = null } = {}) {
   urls = (urls || []).filter(Boolean); if (!urls.length) return;
   let i = Math.max(0, Math.min(start, urls.length - 1));
   const many = urls.length > 1;
@@ -281,14 +293,19 @@ function lightbox(urls, start = 0, { captions = null, action = null } = {}) {   
   el.innerHTML = `<div class="lbx-sc"><img alt=""></div>
     <button class="lbx-x" title="Закрити (Esc)" aria-label="Закрити">✕</button>
     ${many ? `<button class="lbx-p" title="Попереднє фото (←)" aria-label="Попереднє">‹</button><button class="lbx-n" title="Наступне фото (→)" aria-label="Наступне">›</button>` : ''}
-    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}${action ? `<button class="btn ${action.danger ? 'red' : 'pri'} lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}${many ? '<div class="lbx-c"></div>' : ''}</div>`;
+    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}<div class="lbx-b">${rotate?.set ? '<button class="btn lbx-r" title="Повернути фото на чверть оберту праворуч">↻ Повернути</button>' : ''}${action ? `<button class="btn ${action.danger ? 'red' : 'pri'} lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}</div>${many ? '<div class="lbx-c"></div>' : ''}</div>`;
   document.body.appendChild(el); const prevOv = document.body.style.overflow; document.body.style.overflow = 'hidden';
   const img = el.querySelector('img'), sc = el.querySelector('.lbx-sc'), cnt = el.querySelector('.lbx-c'), cap = el.querySelector('.lbx-t');
-  const show = (k) => { i = (k + urls.length) % urls.length; el.classList.remove('zoom'); img.src = urls[i]; if (cnt) cnt.textContent = `${i + 1} / ${urls.length}`; if (cap) cap.textContent = captions[i] || ''; };
-  const close = () => { el.remove(); document.body.style.overflow = prevOv; document.removeEventListener('keydown', key, true); };
+  const turned = {}; let tick = 0;   // вже повернуті картинки цього перегляду
+  const paint = async () => { const my = ++tick, d = rotate ? rotate.deg(i) || 0 : 0, tk = i + '|' + d; if (!d) { img.style.opacity = ''; img.src = urls[i]; return; }
+    if (!turned[tk]) { img.style.opacity = '.3'; const u = await rotImg(urls[i], d).catch(() => null); if (u && !el.isConnected) return URL.revokeObjectURL(u); if (u) turned[tk] = u; }
+    if (my !== tick) return; img.style.opacity = ''; img.src = turned[tk] || urls[i]; if (!turned[tk]) toast('Не вдалося показати фото повернутим. Перевірте інтернет', 'bad', 5000); };
+  const show = (k) => { i = (k + urls.length) % urls.length; el.classList.remove('zoom'); paint(); if (cnt) cnt.textContent = `${i + 1} / ${urls.length}`; if (cap) cap.textContent = captions[i] || ''; };
+  const close = () => { el.remove(); Object.values(turned).forEach((u) => URL.revokeObjectURL(u)); document.body.style.overflow = prevOv; document.removeEventListener('keydown', key, true); };
   const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (many && e.key === 'ArrowRight') show(i + 1); else if (many && e.key === 'ArrowLeft') show(i - 1); };
   document.addEventListener('keydown', key, true);
   el.querySelector('.lbx-x').onclick = close;
+  if (rotate?.set) el.querySelector('.lbx-r').onclick = (e) => { e.stopPropagation(); el.classList.remove('zoom'); rotate.set(i, ((rotate.deg(i) || 0) + 90) % 360); paint(); };
   if (action) el.querySelector('.lbx-a').onclick = (e) => { e.stopPropagation(); close(); action.fn(i); };
   if (many) { el.querySelector('.lbx-p').onclick = (e) => { e.stopPropagation(); show(i - 1); }; el.querySelector('.lbx-n').onclick = (e) => { e.stopPropagation(); show(i + 1); }; }
   sc.onclick = (e) => { if (e.target === img) { el.classList.toggle('zoom'); if (el.classList.contains('zoom')) { const r = img.getBoundingClientRect(); sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) * ((e.clientX - r.left) / r.width || .5); sc.scrollTop = (sc.scrollHeight - sc.clientHeight) * ((e.clientY - r.top) / r.height || .5); } } else close(); };

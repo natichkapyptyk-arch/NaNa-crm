@@ -775,6 +775,8 @@ label.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointe
 .lbx-f>*{pointer-events:auto}
 .lbx-t{color:#fff;font-weight:700;font-size:15px;text-align:center;max-width:560px}
 .lbx-a{min-width:240px}
+.lbx-b{display:flex;flex-wrap:wrap;gap:10px;justify-content:center} .lbx-b:empty{display:none} .lbx-r+.lbx-a{min-width:0} .lbx-sc img{transition:opacity .12s}
+body:has(.lbx) #toasts{bottom:auto;top:max(64px,calc(env(safe-area-inset-top) + 56px))}   /* щоб повідомлення не закривали кнопки під фото */
 .lbx-c{color:#fff;font-weight:700;font-size:13px;background:rgba(255,255,255,.14);padding:3px 12px;border-radius:999px}
 .lbx.zoom .lbx-f{display:none}
 

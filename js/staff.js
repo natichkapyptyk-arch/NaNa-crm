@@ -650,7 +650,7 @@ const Staff = (() => {
   const phKey = (x) => `${x.client_id}|${x.staff_id}|${dayOf(x.starts_at)}`;
   const phMiss = (b) => (!b.before && !b.after ? '«до» і «після»' : !b.before ? '«до»' : !b.after ? '«після»' : '');
   async function phLoad(clientId, { staffId = null, day = null } = {}) {
-    let q = sb.from('appt_photos').select('id,kind,path,created_at,appointment_id,appointments!inner(client_id,staff_id,starts_at)').eq('appointments.client_id', clientId);
+    let q = sb.from('appt_photos').select('*,appointments!inner(client_id,staff_id,starts_at)').eq('appointments.client_id', clientId);
     if (staffId) q = q.eq('appointments.staff_id', staffId);
     if (day) q = q.gte('appointments.starts_at', kDate(day, 0).toISOString()).lt('appointments.starts_at', kDate(addDays(day, 1), 0).toISOString());
     const { data, error } = await q.order('created_at'); if (error) throw error;
@@ -682,19 +682,28 @@ const Staff = (() => {
           const blob = await resizeImg(f, 1600).catch(() => null); if (!blob) throw new Error('файл не схожий на фото');
           const path = `${a.id}/${k}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
           const up = await sb.storage.from('work').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error;
-          const { data, error } = await sb.from('appt_photos').insert({ appointment_id: a.id, kind: k, path }).select('id,kind,path,created_at,appointment_id').single(); if (error) throw error;
+          const { data, error } = await sb.from('appt_photos').insert({ appointment_id: a.id, kind: k, path }).select('*').single(); if (error) throw error;
           rows.push({ ...data, a, url: URL.createObjectURL(blob) });
         } catch (e) { toast('Фото не збережено: ' + errMsg(e), 'bad', 6000); }
         load[k]--; draw(k); onChange();
       }
     };
+    // поворот: показуємо одразу, зберігаємо через пів секунди після останнього натиску; колонка rot — після update-37
+    const turn = (x, d) => {
+      if (x.canRot === undefined) x.canRot = 'rot' in x;
+      x.rot = d; draw(x.kind);
+      if (!x.canRot) return toast('Повернуто лише для перегляду. Щоб поворот зберігався, потрібне оновлення бази 37', '', 5000);
+      clearTimeout(x.rotT); x.rotT = setTimeout(async () => {
+        const { data, error } = await sb.from('appt_photos').update({ rot: d }).eq('id', x.id).select('id');
+        if (error || !data.length) toast('Поворот не збережено: ' + (error ? errMsg(error) : 'фото вже видалено'), 'bad', 5000); else toast('Поворот збережено'); }, 500);
+    };
     const draw = (k) => {
       const c = $(`[data-phc="${k}"]`, host), l = of(k); if (!c) return;
       c.innerHTML = `<div class="ph2-t">${PH[k]}${l.length ? ' <span style="color:var(--ok)">✓</span>' : ''}</div><div class="ph2-g">
-        ${l.map((x) => `<button type="button" class="ph2-i" data-ph="${x.id}" title="Відкрити на весь екран"><img src="${esc(x.url)}" alt="Фото ${PH[k].toLowerCase()}" loading="lazy"></button>`).join('')}${'<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load[k])}
+        ${l.map((x) => `<button type="button" class="ph2-i" data-ph="${x.id}" title="Відкрити на весь екран"><img src="${esc(x.url)}" alt="Фото ${PH[k].toLowerCase()}" loading="lazy"${x.rot ? ` style="transform:rotate(${+x.rot}deg)"` : ''}></button>`).join('')}${'<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load[k])}
         ${ro ? (l.length ? '' : '<span class="xs mut">немає фото</span>') : l.length + load[k] < PH_MAX ? `<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>` : ''}</div>`;
-      $$('[data-ph]', c).forEach((b) => (b.onclick = () => { const L = all(), i = L.findIndex((x) => x.id === b.dataset.ph);
-        lightbox(L.map((x) => x.url), i, { captions: L.map(cap), action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
+      $$('[data-ph]', c).forEach((b) => (b.onclick = () => { const L = all().filter((x) => x.url), i = L.findIndex((x) => x.id === b.dataset.ph);
+        lightbox(L.map((x) => x.url), i, { captions: L.map(cap), rotate: { deg: (n) => L[n].rot || 0, set: phMine(a.staff_id) && !S.viewAs ? (n, d) => turn(L[n], d) : null }, action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
       const inp = $('input', c); if (inp) inp.onchange = () => add(k, inp.files);
     };
     host.innerHTML = `<div class="ph2"><div data-phc="before"></div><div data-phc="after"></div></div>`; draw('before'); draw('after');
