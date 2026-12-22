@@ -1627,7 +1627,8 @@ begin
     into late, eve
     from (select g.day, g.ev, '• за ' || wd[extract(isodow from g.day)::int] || ', ' || to_char(g.day, 'DD.MM') || ': '
                  || case when p_money then replace(trim(to_char(g.s, 'FM999G999G990')), ',', ' ') || ' ₴ · ' else '' end
-                 || 'візитів ' || g.n || ' (' || g.who || ')' as line
+                 || 'візитів ' || g.n || ' (' || g.who || ')'
+                 || case when p_money then coalesce(E'\n   ' || nana_priv.cash_text(g.day, case when g.ev then since else f end, case when g.ev then f else t end, true), '') else '' end as line
             from (select (a.starts_at at time zone 'Europe/Kyiv')::date as day, p.paid_at < f as ev, count(distinct a.client_id) as n, sum(p.amount) as s,
                          string_agg(distinct m.first_name, ', ') as who
                     from payments p join appointments a on a.id = p.appointment_id join staff m on m.id = a.staff_id
@@ -1644,7 +1645,8 @@ begin
   -- за день нічого не було — порожньо (автоматичний підсумок тоді не надсилається)
   if n_new + n_cancel + n_move + n_done + n_noshow + n_open = 0 and rev = 0 and dn + dc + dm = 0 and late is null and eve is null then return ''; end if;
   txt := '📋 <b>Підсумок дня, ' || to_char(d, 'DD.MM') || '</b>'
-    || E'\n✅ Завершено візитів: ' || n_done || case when p_money then E'\n💰 За ' || wd[extract(isodow from d)::int] || ': ' || replace(trim(to_char(rev, 'FM999G999G990')), ',', ' ') || ' ₴' else '' end
+    || E'\n✅ Завершено візитів: ' || n_done || case when p_money then E'\n💰 За ' || wd[extract(isodow from d)::int] || ': ' || replace(trim(to_char(rev, 'FM999G999G990')), ',', ' ') || ' ₴'
+         || coalesce(nana_priv.cash_text(d, null, null, false), '') else '' end   -- каса: готівка, QR… разом із чайовими (update-40)
     || E'\n🆕 Нових записів: ' || n_new || case when n_online > 0 then ' (онлайн ' || n_online || ')' else '' end
     || E'\n🔁 Перенесено: ' || n_move
     || E'\n❌ Скасовано: ' || n_cancel || case when n_ccl > 0 then ' (клієнтом ' || n_ccl || ')' else '' end
@@ -2397,5 +2399,37 @@ begin
 end $$;
 revoke execute on function tip_set(uuid, numeric, text) from public, anon;
 grant execute on function tip_set(uuid, numeric, text) to authenticated;
+
+-- каса дня для «Підсумку дня» (22.12.2026, update-40): скільки отримано кожним способом, разом із чайовими, — за візити дня p_day,
+-- закриті в проміжку p_from…p_to (null — будь-коли). p_line = true — одним рядком (для закритого за минулі дні); null — грошей не було.
+create or replace function nana_priv.cash_text(p_day date, p_from timestamptz, p_to timestamptz, p_line boolean) returns text
+language sql stable security definer set search_path = public as $$
+  with x as (
+    select p.method as m, p.amount as pay, 0::numeric as tip
+      from payments p join appointments a on a.id = p.appointment_id
+     where not a.demo and (a.starts_at at time zone 'Europe/Kyiv')::date = p_day
+       and p.paid_at >= coalesce(p_from, '-infinity') and p.paid_at < coalesce(p_to, 'infinity')
+    union all
+    select tp.method, 0::numeric, tp.amount
+      from tips tp join payments p on p.appointment_id = tp.appointment_id join appointments a on a.id = tp.appointment_id
+     where not a.demo and (a.starts_at at time zone 'Europe/Kyiv')::date = p_day
+       and p.paid_at >= coalesce(p_from, '-infinity') and p.paid_at < coalesce(p_to, 'infinity')
+  ), g as (
+    select x.m, sum(x.pay + x.tip) as s, sum(x.tip) as tip,
+           replace(trim(to_char(sum(x.pay + x.tip), 'FM999G999G990')), ',', ' ') || ' ₴' as st,
+           replace(trim(to_char(sum(x.tip), 'FM999G999G990')), ',', ' ') || ' ₴' as tt
+      from x group by x.m having sum(x.pay + x.tip) > 0
+  )
+  select case when p_line then
+      string_agg(case when g.m is null then 'чайові, спосіб не вказано' else nana_priv.h(g.m) end || ' ' || g.st, ', ' order by (g.m is null), g.s desc)
+        || case when sum(g.tip) > 0 then ' (разом із чайовими)' else '' end
+    else
+      case when sum(g.tip) > 0 then E'\n💵 Разом із чайовими: ' || replace(trim(to_char(sum(g.s), 'FM999G999G990')), ',', ' ') || ' ₴' else '' end
+        || string_agg(E'\n   • ' || case when g.m is null then 'Чайові, спосіб не вказано' else nana_priv.h(g.m) end || ': ' || g.st
+             || case when g.tip > 0 and g.m is not null then ' (з них чайові ' || g.tt || ')' else '' end, '' order by (g.m is null), g.s desc)
+    end
+  from g
+$$;
+revoke execute on function nana_priv.cash_text(date, timestamptz, timestamptz, boolean) from public, anon, authenticated;
 
 notify pgrst, 'reload schema';
