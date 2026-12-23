@@ -36,6 +36,25 @@ async function send(chat_id: number, text: string, buttons?: Btn[][]) {
   return tg('sendMessage', { chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
 }
 
+// фото із закритого сховища tasks → у чат (update-46): відповіддю на повідомлення replyTo, без другого звуку; по 10 в альбомі
+async function sendPhotos(chat_id: number, list: unknown, replyTo?: number) {
+  const paths = (Array.isArray(list) ? list : []).map(String).filter((x) => /^[0-9a-f-]{36}\/[\w.-]+\.jpg$/i.test(x)).slice(0, 20);
+  const files = (await Promise.all(paths.map(async (x) => { try { return (await db.storage.from('tasks').download(x)).data; } catch (_) { return null; } }))).filter(Boolean) as Blob[];
+  let sent = 0;
+  for (let i = 0; i < files.length; i += 10) {
+    const part = files.slice(i, i + 10), one = part.length === 1, fd = new FormData();
+    fd.append('chat_id', String(chat_id)); fd.append('disable_notification', 'true');
+    if (replyTo) fd.append('reply_parameters', JSON.stringify({ message_id: replyTo, allow_sending_without_reply: true }));
+    if (!one) fd.append('media', JSON.stringify(part.map((_, k) => ({ type: 'photo', media: 'attach://p' + k }))));
+    part.forEach((b, k) => fd.append(one ? 'photo' : 'p' + k, b, `photo${i + k + 1}.jpg`));
+    try {
+      const r = await (await fetch(`${API}/${one ? 'sendPhoto' : 'sendMediaGroup'}`, { method: 'POST', body: fd })).json();
+      if (r.ok) sent += part.length; else console.error('photos', r.description);
+    } catch (e) { console.error('photos', e); }
+  }
+  return sent;
+}
+
 async function webhookSecret() {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('nana:' + TOKEN));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 48);
@@ -149,6 +168,8 @@ async function onTaskDone(cq: any, chat: number, id: string) {
   const { data, error } = await db.rpc('task_done_tg', { p_person: id, p_chat: chat });
   const res: any = data ?? {};
   if (error) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Не вдалося позначити. Спробуйте ще раз за хвилину', show_alert: true });
+  // потрібне фото результату: кнопку лишаємо — натиснуть ще раз, коли додадуть фото
+  if (res.err === 'photo') return tg('answerCallbackQuery', { callback_query_id: cq.id, text: '📸 Спершу додайте фото результату: натисніть «Відкрити завдання», додайте фото, а тоді — «Виконано».', show_alert: true });
   const keepUrl = (cq.message?.reply_markup?.inline_keyboard ?? []).flat().filter((b: any) => b.url).map((b: any) => [b]);
   if (cq.message) await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: keepUrl } });
   if (res.err) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Цього завдання вже немає', show_alert: true });
@@ -587,10 +608,12 @@ Deno.serve(async (req) => {
         return json({ names: Object.keys(Deno.env.toObject()).filter((k) => /TG|TELEGRAM|BOT/i.test(k)), len: raw.length, trimmed: TOKEN.length,
           shape: /^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(TOKEN), spaces: /\s/.test(raw) });
       }
-      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання); task — id з task_people: додає кнопку «Виконано»
+      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання); task — id з task_people: додає кнопку «Виконано»; photos — шляхи у сховищі tasks: надсилаються слідом за текстом
         const kb = Array.isArray(body.buttons) ? body.buttons.map((r: any) => (Array.isArray(r) ? r : []).filter((x: any) => x?.text && /^https:\/\//.test(String(x.url ?? ''))).map((x: any) => ({ text: String(x.text).slice(0, 60), url: String(x.url) }))).filter((r: any[]) => r.length) : [];
         const rows: Btn[][] = isUuid(String(body.task ?? '')) ? [[{ text: '✅ Виконано', callback_data: 'tk:' + body.task }], ...kb] : kb;
-        return json(await send(Number(body.chat_id), String(body.text ?? ''), rows.length ? rows : undefined));
+        const r = await send(Number(body.chat_id), String(body.text ?? ''), rows.length ? rows : undefined);
+        if (r.ok && Array.isArray(body.photos) && body.photos.length) r.photos = await sendPhotos(Number(body.chat_id), body.photos, r.result?.message_id);
+        return json(r);
       }
       case 'weekly_summary': return json(await weeklySummary(String(body.from ?? ''), String(body.to ?? ''), (Array.isArray(body.chats) ? body.chats : []).map(Number).filter(Boolean)));
       case 'backup': return json(await backup((Array.isArray(body.chats) ? body.chats : []).map(Number).filter(Boolean)));
