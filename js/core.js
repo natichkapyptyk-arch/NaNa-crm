@@ -430,6 +430,40 @@ async function installApp(staff = true) {
 
 /* ---------- маршрути ---------- */
 function siteBase() { return location.href.replace(/#.*$/, ''); }
+/* власна адреса студії (з 23.12.2026). Старі адреси працюють далі: з pages.dev клієнтів і тих, хто ще не увійшов, перекидає на нову;
+   хто вже увійшов у СРМ, має майбутній запис на цьому телефоні або відкрив сайт з іконки — бачить смужку з кнопкою. GitHub — запасна, без перекидання */
+const HOME_URL = 'https://nanastudio.com.ua/';
+const OWN_HOST = /^((www\.)?nanastudio\.com\.ua|nana-studio\.pages\.dev|natichkapyptyk-arch\.github\.io)$/;
+function onOldSite() { return OWN_HOST.test(location.hostname) && !/nanastudio\.com\.ua$/.test(location.hostname); }
+// основа посилань, якими діляться (запис, вхід персоналу, QR): завжди нова адреса, без ?v=
+function shareBase() { return onOldSite() ? HOME_URL : location.origin + location.pathname.replace(/index\.html$/, ''); }
+const isStaffHash = () => /^#\/?(staff|team\/|pw\/)/.test(location.hash);
+function homeUrl() {   // та сама сторінка на новій адресі; звідки прийшла клієнтка — не губимо
+  const q = new URLSearchParams(location.search); q.delete('v'); q.delete('u');
+  if (!isStaffHash() && !q.get('from') && !q.get('utm_source')) try { const o = JSON.parse(localStorage.getItem('nana_ref') || 'null'); if (o && o.r && Date.now() - o.t < 30 * 864e5) q.set('from', o.r); } catch (e) { /* приватний режим */ }
+  const s = q.toString(); return HOME_URL + (s ? '?' + s : '') + location.hash;
+}
+async function moveHome() {
+  if (!onOldSite()) return;
+  let signed = false; try { signed = Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)); } catch (e) { /* */ }
+  const booked = (ls.get('visits', []) || []).some((x) => x.until > Date.now());
+  if (/pages\.dev$/.test(location.hostname) && !signed && !booked && !isStandalone() && !/^#\/?pw\//.test(location.hash)) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 4000);
+    try { const r = await fetch(HOME_URL + 'img/fav-32.png', { cache: 'no-store', signal: c.signal }); if (r.ok) { location.replace(homeUrl()); return; } }   // нова адреса точно відкривається на цьому телефоні
+    catch (e) { /* не відкривається — лишаємось тут */ } finally { clearTimeout(t); }
+  }
+  movedBar();
+}
+function movedBar() {
+  try { if (sessionStorage.getItem('nana_moved')) return; } catch (e) { /* */ }
+  const staff = isStaffHash() || isStandalone() && ls.get('app') === 'staff', el = document.createElement('div');
+  el.className = 'moved';
+  el.innerHTML = `<span>${staff ? 'СРМ переїхала' : 'Ми переїхали'} на <b>nanastudio.com.ua</b>${staff ? ' <i>— один раз увійдіть там своїм логіном</i>' : ''}</span>
+    <a class="btn sm" href="${HOME_URL}" ${isStandalone() ? 'target="_blank" rel="noopener"' : ''} title="Відкрити цю саму сторінку на новій адресі">Перейти</a><button class="x" aria-label="Сховати" title="Сховати до наступного відкриття">✕</button>`;
+  $('a', el).addEventListener('click', (e) => { e.currentTarget.href = homeUrl(); });
+  $('.x', el).onclick = () => { el.remove(); try { sessionStorage.setItem('nana_moved', '1'); } catch (e) { /* */ } };
+  document.body.insertBefore(el, document.getElementById('app'));
+}
 // попередня сторінка — щоб кнопка «назад» у картці вела туди, звідки прийшли (календар, персонал…)
 let curHash = location.hash, prevHash = ''; let firstRoute = true;
 function go(h) { if (location.hash === h) route(); else location.hash = h; }

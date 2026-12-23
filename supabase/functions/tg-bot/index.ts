@@ -52,7 +52,7 @@ async function settings() {
   const { data } = await db.from('settings').select('*').eq('id', 1).single();
   return data ?? {};
 }
-const site = (st: any) => String(st.site_url || 'https://vapors.app/nana/').replace(/#.*$/, '');
+const site = (st: any) => String(st.site_url || 'https://nanastudio.com.ua/').replace(/#.*$/, '');
 
 // ---------- вечірня перевірка: чи закрила майстриня записи за день ----------
 const kDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);

@@ -30,11 +30,12 @@ create table if not exists settings (
   pay_methods text[] not null default array['Готівка','QR-код / Apple Pay'],
   pay_link text,
   tg_bot text,
-  site_url text default 'https://vapors.app/nana/',
+  site_url text default 'https://nanastudio.com.ua/',
   updated_at timestamptz not null default now()
 );
 insert into settings (id) values (1) on conflict do nothing;
-alter table settings add column if not exists site_url text default 'https://vapors.app/nana/';
+alter table settings add column if not exists site_url text default 'https://nanastudio.com.ua/';
+alter table settings alter column site_url set default 'https://nanastudio.com.ua/';
 
 -- секрети (клієнти не бачать): посилання швидкого входу, ключ для бота
 create table if not exists app_secrets (

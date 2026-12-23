@@ -94,7 +94,7 @@ const Client = (() => {
       else if (/maps\.google\.|google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(rf)) r = 'gmaps';
       else if (/(^|\.)google\./i.test(rf.split('/')[2] || '')) r = 'google';
       else if (/tiktok/i.test(rf) || /musical_ly|TikTok/i.test(ua)) r = 'tiktok';
-      else if (rf && !rf.startsWith(location.origin)) try { r = new URL(rf).hostname.replace(/^www\./, ''); } catch (e) { /* */ }
+      else if (rf && !rf.startsWith(location.origin)) try { r = new URL(rf).hostname.replace(/^www\./, ''); if (OWN_HOST.test(r)) r = ''; } catch (e) { /* */ }   // перехід зі своєї ж старої адреси — не джерело
     }
     r = AL[r] || r;
     try { if (r) localStorage.setItem(KEY, JSON.stringify({ r, t: Date.now() }));

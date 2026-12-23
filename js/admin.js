@@ -1379,7 +1379,7 @@ const Admin = (() => {
   async function settings(main) {
     const s = S().settings;
     const { data: tl } = await sb.rpc('team_link');
-    const teamUrl = siteBase() + '#/team/' + tl.token, bookUrl = siteBase();
+    const teamUrl = shareBase() + '#/team/' + tl.token, bookUrl = shareBase();
     const { count: demoN } = await sb.from('appointments').select('id', { count: 'exact', head: true }).eq('demo', true);
     let methods = [...(s.pay_methods || [])];
     // коли бот востаннє надсилав (дати *_sent у settings); ⚠️ — якщо увімкнено, а надсилань давно не було
@@ -1424,7 +1424,7 @@ const Admin = (() => {
       </div>
       <div class="scol">
       <div class="card"><h3>Посилання на запис</h3><div class="hint mb">Вставте ці посилання в Instagram (у шапку профілю й кнопку «Записатися») і в профіль Google Maps (поле «Сайт» / «Запис»). Тоді на дашборді в плитці «Записи» буде видно, скільки записів прийшло звідки.</div>
-        ${[['insta', '📸 Instagram'], ['gmaps', '📍 Google Maps'], ['tiktok', '🎵 TikTok'], ['facebook', '👍 Facebook']].map(([k, n]) => { const u = location.origin + location.pathname.replace(/index\.html$/, '') + '?from=' + k;
+        ${[['insta', '📸 Instagram'], ['gmaps', '📍 Google Maps'], ['tiktok', '🎵 TikTok'], ['facebook', '👍 Facebook']].map(([k, n]) => { const u = shareBase() + '?from=' + k;
           return `<div class="row ref-ln" style="gap:8px;margin-top:8px"><b class="sm" style="width:118px;flex:none">${n}</b><input class="inp" readonly value="${esc(u)}" onclick="this.select()" style="flex:1;min-width:0"><button class="btn sm" data-cp="${esc(u)}" title="Скопіювати посилання">📋</button></div>`; }).join('')}</div>
       <div class="card tg-set"><h3>Telegram-бот: сповіщення й звіти</h3>
         <div class="hint" style="margin-top:-4px">Що й коли бот надсилає майстриням і вам. Натисніть рядок, щоб змінити. Кнопки «зараз» надсилають одразу — щоб перевірити.</div>

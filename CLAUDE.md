@@ -9,7 +9,7 @@
 - Нова колонка в `staff` → додати її в `grant select (...) on staff` у `schema.sql` і в `STAFF_COLS` у `js/staff.js` (посилання `tg_link` навмисно не видно через API, лише через `staff_tg_link()`).
 - Час салону — Europe/Kyiv. Нічого з демо-даних не вважати справжнім (`demo = true`).
 - База — Supabase, проєкт `arkwtpihdaqnwhdcjpqf`. У `index.html` лише публічний anon key; секретний `service_role` ніколи не додавати в репозиторій.
-- Будь-який коміт у `main` → Cloudflare Pages (проєкт `nana-studio`, https://nana-studio.pages.dev) сам оновлює сайт за ~1 хвилину. Стара адреса на Netlify (marvelous-axolotl-ddd447.netlify.app) з 05.11.2026 не оновлюється — на безкоштовному тарифі закінчився ліміт.
+- Будь-який коміт у `main` → Cloudflare Pages (проєкт `nana-studio`, основна адреса https://nanastudio.com.ua, стара https://nana-studio.pages.dev веде на неї) сам оновлює сайт за ~1 хвилину. Стара адреса на Netlify (marvelous-axolotl-ddd447.netlify.app) з 05.11.2026 не оновлюється — на безкоштовному тарифі закінчився ліміт.
 
 ## Хто вносить зміни
 Зміни роблять **два чати**: Наталки (власниця репозиторію) і співавтора `PachoErerra`.
