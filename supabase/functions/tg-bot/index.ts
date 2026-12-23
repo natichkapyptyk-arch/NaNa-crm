@@ -18,8 +18,23 @@ async function tg(method: string, body: Record<string, unknown> = {}) {
   return await r.json();
 }
 type Btn = { text: string; url?: string; callback_data?: string };
-const send = (chat_id: number, text: string, buttons?: Btn[][]) =>
-  tg('sendMessage', { chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+// запасна адреса сайту (GitHub Pages) — для працівниць, у яких мобільний оператор не знаходить основну адресу:
+// перемикач «Посилання з бота — на запасну адресу» у картці співробітника (staff.notify.alt). Міняються лише посилання в панель (#/staff)
+const ALT_SITE = 'https://natichkapyptyk-arch.github.io/NaNa-crm/';
+const toAlt = (t: string) => t.replace(/https:\/\/[^\s"'<>#]+#\/staff/g, ALT_SITE + '#/staff');
+async function wantsAlt(chat_id: number) {
+  try {
+    const { data } = await db.from('staff').select('notify').eq('tg_chat_id', chat_id).eq('is_active', true);
+    return (data ?? []).some((x: any) => x.notify?.alt === true);
+  } catch (_) { return false; }   // не вдалося дізнатись — надсилаємо з основною адресою
+}
+async function send(chat_id: number, text: string, buttons?: Btn[][]) {
+  if ((text + JSON.stringify(buttons ?? [])).includes('#/staff') && await wantsAlt(chat_id)) {
+    text = toAlt(text);
+    buttons = buttons?.map((r) => r.map((b) => (b.url ? { ...b, url: toAlt(b.url) } : b)));
+  }
+  return tg('sendMessage', { chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
+}
 
 async function webhookSecret() {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('nana:' + TOKEN));

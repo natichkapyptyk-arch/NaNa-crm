@@ -7,7 +7,7 @@
 - Сайт + CRM салону NaNa studio: статичний сайт (`index.html`, `css/app.css`, `js/core.js`, `book.js`, `staff.js`, `admin.js`).
 - Код: GitHub `natichkapyptyk-arch/nana-crm`, гілка `main`.
 - Хостинг: Cloudflare Pages (проєкт `nana-studio`) — кожен коміт у `main` за ~1 хв оновлює https://nana-studio.pages.dev
-- Запасна адреса (з 23.12.2026): https://natichkapyptyk-arch.github.io/NaNa-crm/ — GitHub Pages, гілка `main`, оновлюється сама. Для тих, у кого оператор не знаходить pages.dev; у налаштуваннях і в боті лишається основна адреса.
+- Запасна адреса (з 23.12.2026): https://natichkapyptyk-arch.github.io/NaNa-crm/ — GitHub Pages, гілка `main`, оновлюється сама. Для тих, у кого оператор не знаходить pages.dev; у налаштуваннях лишається основна адреса. Кому бот має давати посилання на запасну — перемикач у картці співробітника (`staff.notify.alt`; у коді бота — `ALT_SITE`).
 - База: Supabase, проєкт `arkwtpihdaqnwhdcjpqf` (безкоштовний тариф; база ~16 МБ з 500, фото ~13 МБ з 1 ГБ).
 - Telegram-бот @NaNa_studiobot — Edge Function `supabase/functions/tg-bot`; вхід майстрів за посиланням — `supabase/functions/team-login`.
 - Уся схема бази — `schema.sql` (можна запускати повторно). Окремі оновлення — `docs/sql/РРРР-ММ-ДД-update-NN.sql`, останнє запущене — **update-40** (каса у «Підсумку дня», 22.12); update-39 (спосіб чайових, 22.12); update-38 (чайові, 22.12; Deploy tg-bot теж зроблено 22.12); update-37 (поворот фото, 22.12); update-36 (фотозвітність: фото до / після, 18.12); update-35 (візити клієнта за днями в clients_stats, 18.12); update-34 («Підсумок дня»: гроші за днем візиту, закрите за минулі дні — окремо, 15.12); update-32 (виплати) теж запущено. **update-33** (облік матеріалів) написано, але **НЕ запущено** — Наталка 11.12 відклала матеріали; не пропонувати Run, доки сама не попросить. Наступне нове — **update-41**.
@@ -16,7 +16,7 @@
 
 ## Як вносити зміни (порядок)
 1. `git pull origin main` (з репозиторієм працює ще співавтор `PachoErerra`).
-2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612221919`, ставити дату-час: РРРРММДДГГХХ).
+2. Змінити код. Після змін у css/js — оновити `?v=` в `index.html` (зараз `202612230949`, ставити дату-час: РРРРММДДГГХХ).
 3. Додати рядок у `docs/notes.md` (дата + що змінено).
 4. Коміт українською одразу в `main`, push. Перевірити, що сайт оновився: `curl -s https://nana-studio.pages.dev/ | grep <нова версія>`.
    Push з Mac власниці — по SSH ключем доступу лише до цього репозиторію (GitHub → Settings → Deploy keys, з правом запису; файл `~/.ssh/nana_crm_deploy`). У новому клоні: `git remote set-url origin git@github.com:natichkapyptyk-arch/nana-crm.git` і `git config core.sshCommand "ssh -i ~/.ssh/nana_crm_deploy -o IdentitiesOnly=yes"`.
