@@ -766,48 +766,67 @@ const Admin = (() => {
     if (error) { toast(tkErr(error), 'bad', 5000); return false; }
     toast(done ? 'Виконано 💛' : 'Повернуто в роботу'); return true;
   }
-  // фото завдання (update-45): закрите сховище tasks, відкриваються за тимчасовим посиланням. settings.task_photos — скільки можна додати
+  // фото завдання (update-45): закрите сховище tasks, відкриваються за тимчасовим посиланням. settings.task_photos — скільки можна додати разом.
+  // Додають і той, хто поставив завдання, і відповідальна; шлях — <user_id того, хто додав>/<час>-<код>.jpg
   const tkMax = () => +(S().settings?.task_photos ?? 0);
-  // мініатюри; onChange — є «Додати» і «Прибрати». Нові фото лише готуються: у сховище й базу потрапляють, коли натиснуть «Зберегти»
-  function tkPhotos(host, paths, onChange = null) {
+  const tkMyPh = (path) => String(path || '').startsWith(S().me.user_id + '/');
+  const tkPhBy = (path) => { const p = S().staff.find((x) => x.user_id && String(path || '').startsWith(x.user_id + '/')); return p ? p.first_name : ''; };
+  // мініатюри. onChange — вікно зміни завдання: нові фото лише готуються й зберігаються разом із завданням (можна прибрати будь-яке);
+  // live = { t, done } — вікно відповідальної: фото зберігається одразу, прибрати можна лише своє; без обох — тільки перегляд
+  function tkPhotos(host, paths, { onChange = null, live = null } = {}) {
     const l = (paths || []).map((path) => ({ path })); let load = 0;
-    const open = (x) => { const L = l.filter((y) => y.url); lightbox(L.map((y) => y.url), L.indexOf(x), onChange ? { action: { label: '🗑 Прибрати фото', title: 'Прибрати це фото із завдання', danger: true, fn: (n) => { l.splice(l.indexOf(L[n]), 1); draw(); onChange(); } } } : {}); };
+    const canDel = (x) => !!onChange || (!!live && tkMyPh(x.path));
+    const open = (x) => { const L = l.filter((y) => y.url), del = canDel(x) ? { label: '🗑 Прибрати фото', title: 'Прибрати це фото із завдання', danger: true, fn: (n) => drop(L[n]) } : null;
+      lightbox(L.map((y) => y.url), L.indexOf(x), { captions: L.map((y) => (y.path ? tkPhBy(y.path) : S().me.first_name)), action: del }); };
+    const drop = async (x) => {
+      if (!canDel(x)) return toast('Прибрати можна лише своє фото', 'bad');
+      if (live) { if (!(await confirmBox('Прибрати це фото?', { ok: 'Прибрати', danger: true, sub: 'Повернути його не можна.' }))) return;
+        const { data, error } = await sb.rpc('task_photo', { p_id: live.t.id, p_drop: [x.path] }); if (error) return toast(tkErr(error), 'bad', 5000);
+        live.t.photos = data; tkDrop([x.path]); toast('Фото прибрано'); }
+      l.splice(l.indexOf(x), 1); draw(); onChange?.(); live?.done(); };
     const draw = () => {
-      host.innerHTML = l.map((x, i) => (x.url ? `<button type="button" class="ph2-i" data-i="${i}" title="${onChange ? 'Відкрити або прибрати фото' : 'Відкрити на весь екран'}"><img src="${esc(x.url)}" alt="Фото ${i + 1} до завдання"></button>`
+      host.innerHTML = l.map((x, i) => (x.url ? `<button type="button" class="ph2-i" data-i="${i}" title="${canDel(x) ? 'Відкрити або прибрати фото' : 'Відкрити на весь екран'}"><img src="${esc(x.url)}" alt="Фото ${i + 1} до завдання"></button>`
         : `<span class="ph2-i ph2-w">${x.bad ? '<span class="xs mut">не відкрилось</span>' : '<i class="spin"></i>'}</span>`)).join('') + '<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load)
-        + (onChange && l.length + load < tkMax() ? '<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>' : '');
+        + ((onChange || live) && l.length + load < tkMax() ? '<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>' : '');
       $$('[data-i]', host).forEach((b) => (b.onclick = () => open(l[+b.dataset.i])));
       const inp = $('input', host); if (inp) inp.onchange = () => add([...inp.files]);
     };
     const add = async (all) => {
       const fs = all.slice(0, tkMax() - l.length - load); if (fs.length < all.length) toast(`До завдання можна додати не більше ${tkMax()} фото`, '', 4000);
-      load += fs.length; draw();
-      for (const f of fs) { const blob = await resizeImg(f, 1600).catch(() => null); load--;
-        if (blob) l.push({ blob, url: URL.createObjectURL(blob) }); else toast('Цей файл не схожий на фото', 'bad', 5000);
-        draw(); onChange(); }
+      load += fs.length; draw(); let ok = 0;
+      for (const f of fs) {
+        const blob = await resizeImg(f, 1600).catch(() => null), x = blob && { blob, url: URL.createObjectURL(blob) };
+        if (!x) toast('Цей файл не схожий на фото', 'bad', 5000);
+        else if (!live) l.push(x);
+        else { let up = null;
+          try { up = await tkUpload([x]); const { data, error } = await sb.rpc('task_photo', { p_id: live.t.id, p_add: up.added }); if (error) throw error;
+            live.t.photos = data; l.push({ path: up.added[0], url: x.url }); ok++; }
+          catch (e) { tkDrop(up?.added); toast('Фото не збережено: ' + tkErr(e), 'bad', 6000); } }
+        load--; draw(); onChange?.(); }
+      if (live && ok) { toast(ok > 1 ? 'Фото додано: ' + ok : 'Фото додано'); live.done(); }
     };
     draw();
     if (l.length) sb.storage.from('tasks').createSignedUrls(l.map((x) => x.path), 3600).then(({ data }) => { l.forEach((x) => { if (x.path && !x.url) { x.url = data?.find((y) => y.path === x.path)?.signedUrl || ''; x.bad = !x.url; } }); draw(); });
     return { list: () => l, busy: () => load > 0 };
   }
-  // нові фото → у сховище (папка того, хто додає); повертає шляхи всіх фото завдання й нові — щоб прибрати їх, якщо завдання не збережеться
+  // нові фото → у сховище (папка того, хто додає); повертає їхні шляхи — щоб записати в завдання або прибрати, якщо не збереглося
   async function tkUpload(list) {
-    const nw = list.filter((x) => x.blob); if (!nw.length) return { paths: list.map((x) => x.path), added: [] };
-    const { data: { session } } = await sb.auth.getSession(), st = sb.storage.from('tasks'), P = new Map(nw.map((x) => [x, `${session?.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`]));
-    const r = await Promise.all(nw.map((x) => st.upload(P.get(x), x.blob, { contentType: 'image/jpeg' }).catch((error) => ({ error })))), added = nw.filter((x, i) => !r[i].error).map((x) => P.get(x)), bad = r.find((x) => x.error);
+    const nw = list.filter((x) => x.blob); if (!nw.length) return { added: [] };
+    const { data: { session } } = await sb.auth.getSession(), st = sb.storage.from('tasks'), P = nw.map(() => `${session?.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`);
+    const r = await Promise.all(nw.map((x, i) => st.upload(P[i], x.blob, { contentType: 'image/jpeg' }).catch((error) => ({ error })))), added = P.filter((x, i) => !r[i].error), bad = r.find((x) => x.error);
     if (bad) { tkDrop(added); throw bad.error; }
-    return { paths: list.map((x) => P.get(x) || x.path), added };
+    return { added };
   }
   const tkDrop = (paths) => { if (paths?.length) sb.storage.from('tasks').remove(paths).catch(() => {}); };   // файли, які вже не належать жодному завданню
   // завдання від власниці очима відповідальної: прочитати й позначити
   function taskView(t, done) {
-    const my = tkMine(t), oth = t.task_people.filter((p) => p !== my);
+    const my = tkMine(t), oth = t.task_people.filter((p) => p !== my), add = !!my && tkMax() > 0 && !S().viewAs; let ph = null;
     const s = sheet({ title: 'Завдання', body: `<div class="tk-tt">${esc(t.title)}</div>${t.note ? `<p class="tk-note">${esc(t.note)}</p>` : ''}
-      <dl class="kv mt"><dt>Термін</dt><dd>${esc(tkWhen(t))}</dd>${t.created_by ? `<dt>Від кого</dt><dd>${esc(tkName(t.created_by))}</dd>` : ''}${oth.length ? `<dt>Разом із</dt><dd>${oth.map((p) => esc(tkName(p.staff_id)) + (p.done_at ? ' ✓' : '')).join(', ')}</dd>` : ''}</dl>${t.photos?.length ? '<div class="ph2-g mt" id="tk-f"></div>' : ''}`,
+      <dl class="kv mt"><dt>Термін</dt><dd>${esc(tkWhen(t))}</dd>${t.created_by ? `<dt>Від кого</dt><dd>${esc(tkName(t.created_by))}</dd>` : ''}${oth.length ? `<dt>Разом із</dt><dd>${oth.map((p) => esc(tkName(p.staff_id)) + (p.done_at ? ' ✓' : '')).join(', ')}</dd>` : ''}</dl>${t.photos?.length || add ? `<label class="lb">Фото${add ? ' <span class="mut sm">(необовʼязково)</span>' : ''}</label><div class="ph2-g" id="tk-f"></div>` : ''}`,
       foot: `<button class="btn" data-c title="Закрити вікно">Закрити</button>${my ? `<button class="btn ${my.done_at ? '' : 'pri'}" data-o title="${my.done_at ? 'Завдання ще не виконано' : 'Позначити виконаним'}">${my.done_at ? 'Повернути в роботу' : '✓ Виконано'}</button>` : ''}` });
-    if (t.photos?.length) tkPhotos($('#tk-f', s.el), t.photos);
+    if ($('#tk-f', s.el)) ph = tkPhotos($('#tk-f', s.el), t.photos, { live: add ? { t, done } : null });
     $('[data-c]', s.el).onclick = () => s.close();
-    const o = $('[data-o]', s.el); if (o) o.onclick = () => busy(o, async () => { if (await tkMark(my.id, !my.done_at)) { s.close(); done(); } });
+    const o = $('[data-o]', s.el); if (o) o.onclick = () => busy(o, async () => { if (ph?.busy()) return toast('Зачекайте — фото ще зберігається', 'bad'); if (await tkMark(my.id, !my.done_at)) { s.close(); done(); } });
   }
   // нове завдання (t = null) або зміна наявного; майстриня додає лише нагадування собі
   function taskSheet(t, done) {
@@ -827,7 +846,7 @@ const Admin = (() => {
       ${t ? '<div class="sect" id="tk-st"></div>' : ''}`,
       foot: `${t ? '<button class="btn red" id="tk-del" title="Видалити завдання для всіх">Видалити</button>' : ''}<button class="btn" id="tk-x" title="Закрити без збереження">Скасувати</button><button class="btn pri" id="tk-ok" title="${t ? 'Зберегти зміни' : 'Поставити завдання'}">Зберегти</button>` });
     f('x').onclick = () => s.close();
-    const keys = () => ph.list().map((x) => x.path || x.url).join(), ph = tkMax() ? tkPhotos(f('f'), t?.photos, () => { f('fk').value = keys(); f('fk').dispatchEvent(new Event('input', { bubbles: true })); }) : null;
+    const keys = () => ph.list().map((x) => x.path || x.url).join(), ph = tkMax() ? tkPhotos(f('f'), t?.photos, { onChange: () => { f('fk').value = keys(); f('fk').dispatchEvent(new Event('input', { bubbles: true })); } }) : null;
     if (ph) f('fk').value = keys();
     const dirty = watchDirty(s.el, f('ok'), { sheet: s, label: t ? '💾 Зберегти зміни' : '💾 Зберегти' });
     const hint = () => {
@@ -856,10 +875,11 @@ const Admin = (() => {
       const moved = !t || day !== t.day || (time || '') !== (t.at_time || '').slice(0, 5);
       if (day && moved && kDate(day, time ? toMin(time) : 1439).getTime() < nowMs()) return toast(day < today() ? 'Ця дата вже минула' : 'Цей час уже минув', 'bad');
       if (ph?.busy()) return toast('Зачекайте — фото ще готується', 'bad');
+      const kept = ph ? ph.list().map((x) => x.path) : [], gone = ph ? (t?.photos || []).filter((x) => !kept.includes(x)) : [];   // шлемо лише зміни: фото, яке тим часом додала відповідальна, не зникне
       let up = null; if (ph) try { up = await tkUpload(ph.list()); } catch (e2) { return toast('Фото не збережено: ' + errMsg(e2), 'bad', 6000); }
-      const { error } = await sb.rpc('task_save', { p_id: t ? t.id : null, p_title: title, p_note: f('n').value.trim() || null, p_day: day, p_time: time, p_people: [...sel], ...(up ? { p_photos: up.paths } : {}) });
+      const { error } = await sb.rpc('task_save', { p_id: t ? t.id : null, p_title: title, p_note: f('n').value.trim() || null, p_day: day, p_time: time, p_people: [...sel], ...(ph ? { p_add: up.added, p_drop: gone } : {}) });
       if (error) { tkDrop(up?.added); return toast(tkErr(error), 'bad', 5000); }
-      if (up && t) tkDrop((t.photos || []).filter((x) => !up.paths.includes(x)));
+      tkDrop(gone);
       dirty.reset(); s.close(); toast(t ? 'Завдання змінено' : [...sel].some((id) => id !== me.id) ? 'Завдання поставлено' : 'Нагадування додано'); done();
     });
     if (t) f('del').onclick = (e) => busy(e.currentTarget, async () => {

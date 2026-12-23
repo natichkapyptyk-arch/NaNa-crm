@@ -2510,9 +2510,9 @@ create policy p_tasks_read on tasks for select to authenticated using (task_visi
 drop policy if exists p_task_people_read on task_people;
 create policy p_task_people_read on task_people for select to authenticated using (task_visible(task_id));
 
--- фото до завдання (23.12.2026, update-45): необовʼязкові, до settings.task_photos штук (0 — вимкнути). Лежать у закритому сховищі tasks:
--- <хто додав>/<час>-<код>.jpg; tasks.photos — шляхи. Відкрити може лише той, хто бачить саме завдання.
-alter table settings add column if not exists task_photos int not null default 5 check (task_photos between 0 and 10);
+-- фото до завдання (23.12.2026, update-45): необовʼязкові, до settings.task_photos штук разом (0 — вимкнути). Лежать у закритому сховищі tasks:
+-- <хто додав>/<час>-<код>.jpg; tasks.photos — шляхи. Відкрити може лише той, хто бачить саме завдання; додати — хто поставив і хто відповідає.
+alter table settings add column if not exists task_photos int not null default 10 check (task_photos between 0 and 20);
 alter table tasks add column if not exists photos text[] not null default '{}';
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('tasks', 'tasks', false, 5242880, array['image/jpeg']) on conflict (id) do nothing;
@@ -2579,7 +2579,7 @@ revoke execute on function nana_priv.task_post(uuid, boolean) from public, anon,
 -- позначити «виконано» або повернути в роботу; p_by — хто натиснув. Тому, хто поставив завдання, приходить «Поліна: виконано»
 create or replace function nana_priv.task_mark(p_person uuid, p_done boolean, p_by uuid) returns boolean
 language plpgsql security definer set search_path = public as $$
-declare v uuid; a tasks; who staff; boss staff; n_all int; n_done int; k uuid;
+declare v uuid; a tasks; who staff; boss staff; n_all int; n_done int; k uuid; ph int; site text;
 begin
   select task_id into v from task_people where id = p_person;
   select * into a from tasks where id = v for update;          -- двоє натиснули одночасно — по черзі
@@ -2596,22 +2596,43 @@ begin
   if not boss.is_active or boss.tg_chat_id is null or boss.tg_chat_id is not distinct from who.tg_chat_id
      or not coalesce((boss.notify->>'tg')::boolean, true) or not coalesce((boss.notify->>'task')::boolean, true) then return true; end if;
   select hook_key into k from app_secrets where id = 1;
+  select count(*) into ph from unnest(a.photos) f where split_part(f, '/', 1) = who.user_id::text;   -- фото, які додала виконавиця
+  select regexp_replace(coalesce(nullif(site_url, ''), 'https://nanastudio.com.ua/'), '#.*$', '') into site from settings where id = 1;
   perform net.http_post(
     url := 'https://arkwtpihdaqnwhdcjpqf.supabase.co/functions/v1/tg-bot',
     body := jsonb_build_object('action', 'send', 'chat_id', boss.tg_chat_id, 'text',
       '✅ <b>' || nana_priv.h(who.first_name) || ': виконано</b>' || chr(10) || nana_priv.h(a.title)
-        || case when n_all > 1 then chr(10) || 'Готово ' || n_done || ' з ' || n_all else '' end),
+        || case when n_all > 1 then chr(10) || 'Готово ' || n_done || ' з ' || n_all else '' end
+        || case when ph > 0 then chr(10) || '📷 Фото: ' || ph else '' end)
+      || case when ph > 0 then jsonb_build_object('buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', '📋 Відкрити завдання', 'url', site || '#/staff/tasks')))) else '{}'::jsonb end,
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-hook-key', k::text));
   return true;
 end $$;
 revoke execute on function nana_priv.task_mark(uuid, boolean, uuid) from public, anon, authenticated;
 
 -- нове завдання (p_id = null) або зміна наявного; новим відповідальним одразу пише бот (собі теж, update-44)
--- p_photos — усі фото завдання (null — фото не чіпати); нові мають уже лежати у сховищі в папці того, хто зберігає
-drop function if exists task_save(uuid, text, text, date, time, uuid[]);
-create or replace function task_save(p_id uuid, p_title text, p_note text, p_day date, p_time time, p_people uuid[], p_photos text[] default null) returns uuid
+-- додати й прибрати фото завдання; шлемо лише зміни, тож двоє одночасно нічого не зітруть одне одному. p_any — можна прибрати й чуже фото
+create or replace function nana_priv.task_ph(p_id uuid, p_add text[], p_drop text[], p_any boolean) returns text[]
 language plpgsql security definer set search_path = public as $$
-declare m uuid := me(); boss boolean := coalesce(is_boss(), false); a tasks; ids uuid[]; fresh uuid[]; v uuid := p_id; hh int; mx int; x uuid;
+declare mx int; l text[];
+begin
+  select task_photos into mx from settings where id = 1;
+  if exists (select 1 from unnest(p_add) f where f is null or split_part(f, '/', 1) is distinct from auth.uid()::text
+       or not exists (select 1 from storage.objects o where o.bucket_id = 'tasks' and o.name = f)) then raise exception 'Фото не збереглося — додайте його ще раз'; end if;
+  if not p_any and exists (select 1 from unnest(p_drop) f where split_part(f, '/', 1) is distinct from auth.uid()::text) then raise exception 'Прибрати можна лише своє фото'; end if;
+  update tasks t set photos = coalesce((select array_agg(u.f order by u.n)
+      from unnest(t.photos || array(select f from unnest(p_add) f where f <> all(t.photos))) with ordinality u(f, n) where u.f <> all(coalesce(p_drop, '{}'))), '{}')
+   where t.id = p_id returning t.photos into l;
+  if cardinality(p_add) > 0 and cardinality(l) > mx then raise exception 'До завдання можна додати не більше % фото', mx; end if;
+  return l;
+end $$;
+revoke execute on function nana_priv.task_ph(uuid, text[], text[], boolean) from public, anon, authenticated;
+
+-- p_add, p_drop — які фото додати й прибрати (null — фото не чіпати); нові мають уже лежати у сховищі в папці того, хто зберігає
+drop function if exists task_save(uuid, text, text, date, time, uuid[]);
+create or replace function task_save(p_id uuid, p_title text, p_note text, p_day date, p_time time, p_people uuid[], p_add text[] default null, p_drop text[] default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare m uuid := me(); boss boolean := coalesce(is_boss(), false); a tasks; ids uuid[]; fresh uuid[]; v uuid := p_id; hh int; x uuid;
   tm time := case when p_day is not null then p_time end;
 begin
   if m is null then raise exception 'Увійдіть у програму'; end if;
@@ -2621,18 +2642,15 @@ begin
      and (s.is_active or exists (select 1 from task_people q where q.task_id = p_id and q.staff_id = s.id));
   if ids is null then raise exception 'Оберіть, хто відповідає'; end if;
   if not boss and ids <> array[m] then raise exception 'Ставити завдання іншим можуть лише власниця й адмін'; end if;
-  select task_hour, task_photos into hh, mx from settings where id = 1;
-  if p_id is not null then select * into a from tasks where id = p_id for update; end if;
-  if cardinality(p_photos) > greatest(mx, coalesce(cardinality(a.photos), 0)) then raise exception 'До завдання можна додати не більше % фото', mx; end if;
-  if exists (select 1 from unnest(p_photos) f where f is null or (f <> all(coalesce(a.photos, '{}')) and (split_part(f, '/', 1) is distinct from auth.uid()::text
-       or not exists (select 1 from storage.objects o where o.bucket_id = 'tasks' and o.name = f)))) then raise exception 'Фото не збереглося — додайте його ще раз'; end if;
+  select task_hour into hh from settings where id = 1;
   if p_id is null then
-    insert into tasks (title, note, day, at_time, personal, created_by, photos)
-      values (btrim(p_title), left(nullif(btrim(p_note), ''), 2000), p_day, tm, ids = array[m], m, coalesce(p_photos, '{}')) returning id into v;
+    insert into tasks (title, note, day, at_time, personal, created_by)
+      values (btrim(p_title), left(nullif(btrim(p_note), ''), 2000), p_day, tm, ids = array[m], m) returning id into v;
   else
-    if a.id is null then raise exception 'Цього завдання вже немає — його видалили'; end if;
+    select * into a from tasks where id = p_id for update;
+    if not found then raise exception 'Цього завдання вже немає — його видалили'; end if;
     if a.created_by is distinct from m and not (boss and not a.personal) then raise exception 'Змінити завдання може той, хто його поставив, або власниця'; end if;
-    update tasks set title = btrim(p_title), note = left(nullif(btrim(p_note), ''), 2000), day = p_day, at_time = tm, photos = coalesce(p_photos, photos),
+    update tasks set title = btrim(p_title), note = left(nullif(btrim(p_note), ''), 2000), day = p_day, at_time = tm,
            personal = (created_by is not null and ids = array[created_by]) where id = p_id;
     delete from task_people where task_id = p_id and staff_id <> all(ids);
     if (a.day, a.at_time) is distinct from (p_day, tm) then
@@ -2643,12 +2661,29 @@ begin
     insert into task_people (task_id, staff_id, next_at) select v, u, nana_priv.task_next(p_day, tm, hh) from unnest(ids) u
       on conflict (task_id, staff_id) do nothing returning id, staff_id)
   select array_agg(n.id) into fresh from n;
+  if p_add is not null or p_drop is not null then perform nana_priv.task_ph(v, p_add, p_drop, true); end if;
   update tasks set done_at = case when exists (select 1 from task_people q where q.task_id = v and q.done_at is null) then null else coalesce(done_at, now()) end where id = v;
   foreach x in array coalesce(fresh, '{}'::uuid[]) loop perform nana_priv.task_post(x, true); end loop;
   return v;
 end $$;
-revoke execute on function task_save(uuid, text, text, date, time, uuid[], text[]) from public, anon;
-grant execute on function task_save(uuid, text, text, date, time, uuid[], text[]) to authenticated;
+revoke execute on function task_save(uuid, text, text, date, time, uuid[], text[], text[]) from public, anon;
+grant execute on function task_save(uuid, text, text, date, time, uuid[], text[], text[]) to authenticated;
+
+-- фото з вікна завдання: відповідальна додає фото й прибирає свої; хто може змінити завдання — будь-які. Повертає всі фото завдання
+create or replace function task_photo(p_id uuid, p_add text[] default null, p_drop text[] default null) returns text[]
+language plpgsql security definer set search_path = public as $$
+declare m uuid := me(); a tasks; edit boolean;
+begin
+  if m is null then raise exception 'Увійдіть у програму'; end if;
+  select * into a from tasks where id = p_id for update;
+  if not found then raise exception 'Цього завдання вже немає — його видалили'; end if;
+  edit := a.created_by is not distinct from m or (coalesce(is_boss(), false) and not a.personal);
+  if not edit and not exists (select 1 from task_people q where q.task_id = p_id and q.staff_id = m) then
+    raise exception 'Додати фото може той, хто поставив завдання, або відповідальна'; end if;
+  return nana_priv.task_ph(p_id, p_add, p_drop, edit);
+end $$;
+revoke execute on function task_photo(uuid, text[], text[]) from public, anon;
+grant execute on function task_photo(uuid, text[], text[]) to authenticated;
 
 create or replace function task_done(p_person uuid, p_done boolean) returns boolean
 language plpgsql security definer set search_path = public as $$
