@@ -175,7 +175,30 @@ async function onTaskDone(cq: any, chat: number, id: string) {
   if (res.err) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Цього завдання вже немає', show_alert: true });
   await tg('answerCallbackQuery', { callback_query_id: cq.id, text: res.already ? 'Уже позначено виконаним' : 'Дякую! 💛' });
   if (res.already) return { ok: true };
-  return send(chat, `✅ ${esc(res.name)}, позначено виконаним:\n${esc(res.title)}`);
+  return send(chat, `✅ ${esc(res.name)}, позначено виконаним:\n${esc(res.title)}${res.review ? `\n⏳ Чекає перевірки: ${esc(res.review)}` : ''}`);
+}
+
+// «👍 Прийняти» / «↩️ Відхилити» (update-47): id — рядок task_people; база перевіряє, що натиснули з Telegram того, хто поставив завдання.
+// Після «Відхилити» бот просить пояснення; id завдання — у посиланні цього повідомлення (?n=…), за ним відповідь потрапляє до виконавиці
+async function onTaskCheck(cq: any, chat: number, id: string, ok: boolean) {
+  const { data, error } = await db.rpc('task_check_tg', { p_person: id, p_chat: chat, p_ok: ok });
+  const res: any = data ?? {};
+  if (error) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Не вдалося зберегти. Спробуйте ще раз за хвилину', show_alert: true });
+  const keepUrl = (cq.message?.reply_markup?.inline_keyboard ?? []).flat().filter((b: any) => b.url).map((b: any) => [b]);
+  if (cq.message) await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: keepUrl } });
+  if (res.err) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: res.err === 'state' ? 'Це завдання вже не чекає перевірки' : 'Цього завдання вже немає', show_alert: true });
+  await tg('answerCallbackQuery', { callback_query_id: cq.id, text: ok ? 'Прийнято 💛' : 'Повернуто' });
+  if (ok) return send(chat, `👍 Прийнято: ${esc(res.name)}\n${esc(res.title)}`);
+  return tg('sendMessage', { chat_id: chat, parse_mode: 'HTML', disable_web_page_preview: true,
+    text: `↩️ Повернуто: ${esc(res.name)}\n<a href="${esc(site(await settings()))}?n=${id}#/staff/tasks">${esc(res.title)}</a>\n\nЩо доробити? Напишіть відповідь на це повідомлення — я передам. Якщо пояснювати не треба, нічого не пишіть.`,
+    reply_markup: { force_reply: true, input_field_placeholder: 'Що доробити' } });
+}
+// відповідь на «Що доробити?»
+async function onTaskNote(chat: number, id: string, text: string) {
+  const { data, error } = await db.rpc('task_note_tg', { p_person: id, p_chat: chat, p_text: text });
+  const res: any = data ?? {};
+  if (error) return send(chat, 'Не вдалося передати. Спробуйте ще раз за хвилину.');
+  return send(chat, res.ok ? `💬 Передано: ${esc(res.name)}` : res.err === 'state' ? 'Не передано: це завдання вже позначили виконаним. Перевірте його ще раз.' : 'Не передано: цього завдання вже немає.');
 }
 
 async function onCallback(cq: any) {
@@ -184,6 +207,8 @@ async function onCallback(cq: any) {
   if (vc) return onVisitConfirm(cq, chat, vc);
   const tk = String(cq.data ?? '').match(/^tk:([0-9a-f-]{36})$/)?.[1];
   if (tk) return onTaskDone(cq, chat, tk);
+  const rv = String(cq.data ?? '').match(/^t([ar]):([0-9a-f-]{36})$/);
+  if (rv) return onTaskCheck(cq, chat, rv[2], rv[1] === 'a');
   const ID = '(?::([0-9a-f-]{36}))?';
   const mm = String(cq.data ?? '').match(new RegExp('^mo:(\\d{4}-\\d{2})' + ID + '$'));
   if (mm) return onMonthDone(cq, chat, mm[1], mm[2]);
@@ -376,6 +401,8 @@ async function onUpdate(up: any) {
   const chat = m.chat.id as number;
   const text = String(m.text ?? '').trim();
   await db.from('tg_chats').upsert({ chat_id: chat, first_name: m.from?.first_name ?? null, username: m.from?.username ?? null, last_at: new Date().toISOString() });
+  const nid = (m.reply_to_message?.entities ?? []).map((e: any) => String(e.url ?? '').match(/[?&]n=([0-9a-f-]{36})/)?.[1]).find(Boolean);
+  if (nid && !text.startsWith('/')) return text || m.caption ? onTaskNote(chat, nid, text || String(m.caption)) : send(chat, 'Напишіть, будь ласка, словами — фото й голосові я не передам.');
   const st = await settings();
   const p = text.match(/^\/start\s+(\S+)/)?.[1] ?? '';
 
@@ -608,9 +635,10 @@ Deno.serve(async (req) => {
         return json({ names: Object.keys(Deno.env.toObject()).filter((k) => /TG|TELEGRAM|BOT/i.test(k)), len: raw.length, trimmed: TOKEN.length,
           shape: /^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(TOKEN), spaces: /\s/.test(raw) });
       }
-      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання); task — id з task_people: додає кнопку «Виконано»; photos — шляхи у сховищі tasks: надсилаються слідом за текстом
+      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання); task — id з task_people: додає кнопку «Виконано»; review — так само id: «Прийняти» й «Відхилити»; photos — шляхи у сховищі tasks: надсилаються слідом за текстом
         const kb = Array.isArray(body.buttons) ? body.buttons.map((r: any) => (Array.isArray(r) ? r : []).filter((x: any) => x?.text && /^https:\/\//.test(String(x.url ?? ''))).map((x: any) => ({ text: String(x.text).slice(0, 60), url: String(x.url) }))).filter((r: any[]) => r.length) : [];
-        const rows: Btn[][] = isUuid(String(body.task ?? '')) ? [[{ text: '✅ Виконано', callback_data: 'tk:' + body.task }], ...kb] : kb;
+        const rows: Btn[][] = isUuid(String(body.review ?? '')) ? [[{ text: '👍 Прийняти', callback_data: 'ta:' + body.review }, { text: '↩️ Відхилити', callback_data: 'tr:' + body.review }], ...kb]
+          : isUuid(String(body.task ?? '')) ? [[{ text: '✅ Виконано', callback_data: 'tk:' + body.task }], ...kb] : kb;
         const r = await send(Number(body.chat_id), String(body.text ?? ''), rows.length ? rows : undefined);
         if (r.ok && Array.isArray(body.photos) && body.photos.length) r.photos = await sendPhotos(Number(body.chat_id), body.photos, r.result?.message_id);
         return json(r);

@@ -209,7 +209,8 @@ const Staff = (() => {
   async function taskBadge() {
     if (!S.me || !tasksOn()) return;
     const { count, error } = await sb.from('task_people').select('id, tasks!inner(day)', { count: 'exact', head: true }).eq('staff_id', S.me.id).is('done_at', null).lte('tasks.day', today());
-    if (!error) { S.taskN = count || 0; paintTasks(); }
+    const chk = isBoss() ? await sb.from('task_people').select('id, tasks!inner(created_by)', { count: 'exact', head: true }).not('done_at', 'is', null).is('checked_at', null).eq('tasks.created_by', S.me.id) : null;   // чекають мого «Прийняти» (update-47)
+    if (!error) { S.taskN = (count || 0) + (chk?.error ? 0 : chk?.count || 0); paintTasks(); }
   }
   async function pollNotif() {
     if (!S.me) return;
