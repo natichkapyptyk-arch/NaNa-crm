@@ -800,7 +800,7 @@ create trigger staff_guard before insert or update on staff for each row execute
 
 -- ===== Сповіщення =====
 create or replace function trg_appt_notify() returns trigger language plpgsql security definer set search_path = public as $$
-declare k text; t text; ts text; b text; v_src text; v_old uuid; v_client boolean := false; v_actor text;
+declare k text; t text; ts text; b text; v_src text; v_old uuid; v_client boolean := false; v_actor text; p text;   -- p — перемикач у «Сповіщеннях» працівника
 begin
   -- демо-записи теж сповіщають (поки сайт у тесті), з позначкою «🧪»; «Прибрати демо-дані» вимикає це (settings.demo_notify)
   if new.demo and not coalesce((select demo_notify from settings where id = 1), true) then return new; end if;
@@ -808,6 +808,12 @@ begin
     select source into v_src from visits where id = new.visit_id;
     k := 'new'; t := case when v_src = 'online' then 'Новий онлайн-запис' else 'Новий запис' end; ts := 'Ви записали';
     v_client := v_src = 'online';
+    -- послуга до візиту, який уже був (23.12.2026, update-51): не «Новий запис», а «Додано послугу до візиту».
+    -- Послуги одного запису зберігаються за лічені секунди — вони й далі «Новий запис» (бот зводить їх за ті самі 20 секунд)
+    if auth.uid() is not null and exists (select 1 from appointments x where x.visit_id = new.visit_id and x.id <> new.id
+         and x.status in ('booked', 'done') and x.created_at < new.created_at - interval '20 seconds') then
+      k := 'add'; p := 'new'; t := 'Додано послугу до візиту'; ts := 'Ви додали послугу до візиту'; v_client := false;
+    end if;
   elsif new.status = 'cancel' and old.status <> 'cancel' then
     k := 'cancel'; t := case when new.cancelled_by = 'client' then 'Клієнт скасував запис' else 'Запис скасовано' end; ts := 'Ви скасували запис';
     v_client := new.cancelled_by = 'client';
@@ -828,7 +834,7 @@ begin
   select x.id, k, case when me then ts when v_actor is not null then t || ' — ' || v_actor else t end, b, new.id, (new.starts_at at time zone 'Europe/Kyiv')::date, case when me then now() end
   from (select x.*, (not v_client and x.user_id is not null and x.user_id = auth.uid()) as me from staff x) x
    where x.is_active and (x.id = new.staff_id or x.id = v_old or x.role in ('owner','admin') or x.me)
-     and coalesce((x.notify->>k)::boolean, true);
+     and coalesce((x.notify->>coalesce(p, k))::boolean, true);
   return new;
 end $$;
 drop trigger if exists appt_notify on appointments;

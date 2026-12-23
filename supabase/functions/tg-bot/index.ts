@@ -452,12 +452,12 @@ async function notify(id: string) {
   const { data: s } = await db.from('staff').select('tg_chat_id, notify, is_active').eq('id', n.staff_id).single();
   if (!s?.tg_chat_id || !s.is_active || s.notify?.tg === false) return { skip: 'no telegram' };
   const st = await settings();
-  const SEL = 'id, client_id, starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram, created_at), visits(source, comment)';
+  const SEL = 'id, visit_id, client_id, starts_at, ends_at, price, note, cancel_reason, cancelled_by, services(name), staff(first_name, last_name), clients(name, phone, contact, instagram, created_at), visits(source, comment)';
   const { data: a0 } = await db.from('appointments').select(SEL).eq('id', n.appointment_id).maybeSingle();
   // кілька записів однієї клієнтки, зроблених разом (напр. до двох майстрів) — одне повідомлення:
   // надсилає найперше сповіщення групи, решта мовчать
   let list: any[] = a0 ? [a0] : [];
-  if (a0?.client_id) {
+  if (a0?.client_id && n.kind !== 'add') {   // додана до візиту послуга — завжди окреме повідомлення
     await new Promise((r) => setTimeout(r, 1500));   // щоб усі записи одного збереження вже були в базі
     const t0 = new Date(n.created_at).getTime();
     // усі, хто підключений до цього ж Telegram-чату (напр. дві власниці з одного телефона) — одна група
@@ -474,7 +474,7 @@ async function notify(id: string) {
       if (more?.length) list = more;
     }
   }
-  const icon: Record<string, string> = { new: '🆕', cancel: '❌', move: '🔁', confirm: '✅' };
+  const icon: Record<string, string> = { new: '🆕', add: '➕', cancel: '❌', move: '🔁', confirm: '✅' };
   // заголовок у базі: «Новий запис — Наталія» (хто зробив). У Telegram: у заголовку — клієнтка, а хто записав — окремим рядком унизу
   const raw = String(n.title ?? ''), tm = raw.match(/^(.*\S)\s+—\s+([^—]+)$/);
   const head = tm ? tm[1] : raw, actor = tm ? tm[2].trim() : '';
@@ -500,13 +500,17 @@ async function notify(id: string) {
       for (const x of list) t += `\n💅 ${days.length > 1 ? day(x.starts_at) + ', ' : ''}${hm(x.starts_at)}–${hm(x.ends_at)} · <b>${esc(x.services?.name)}</b> — ${money(x.price)} · ${esc(x.staff?.first_name)}`;
       t += `\n💰 Разом: ${money(list.reduce((sum: number, x: any) => sum + +x.price, 0))}`;
     }
+    if (n.kind === 'add') {   // скільки тепер коштує весь візит
+      const { data: vis } = await db.from('appointments').select('price').eq('visit_id', a.visit_id).in('status', ['booked', 'done']);
+      if ((vis ?? []).length > 1) t += `\n💰 Весь візит: ${money(vis!.reduce((sum: number, x: any) => sum + +x.price, 0))} · послуг: ${vis!.length}`;
+    }
     const ig = igNick(c?.instagram);
     t += `\n📞 ${esc(c?.phone)} (${CONTACT[c?.contact] ?? 'дзвінок'})`
       + (ig ? `\n📸 <a href="https://instagram.com/${encodeURIComponent(ig)}">instagram.com/${esc(ig)}</a>` : '');
-    if (v?.comment) t += `\n💬 ${esc(v.comment)}`;
+    if (v?.comment && n.kind !== 'add') t += `\n💬 ${esc(v.comment)}`;
     if (n.kind === 'cancel' && a.cancel_reason) t += `\nПричина: ${esc(a.cancel_reason)}`;
     // хто зробив — останнім рядком
-    const verb: Record<string, string> = { new: 'Записала', cancel: 'Скасувала', move: 'Перенесла' };
+    const verb: Record<string, string> = { new: 'Записала', add: 'Додала', cancel: 'Скасувала', move: 'Перенесла' };
     if (actor) t += `\n✍️ ${verb[n.kind] ?? 'Змінила'}: ${esc(actor)}`;
     else if (n.kind === 'new' && v?.source === 'online') t += `\n🌐 Записалась онлайн сама`;
     else if (n.kind === 'cancel' && a.cancelled_by === 'client') t += `\n🙋 Скасувала сама клієнтка`;
