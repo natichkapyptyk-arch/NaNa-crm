@@ -1671,18 +1671,24 @@ begin
 end $$;
 revoke execute on function nana_priv.dsum_text(date, boolean) from public, anon, authenticated;
 
--- рядок підсумку про завдання, які чекають перевірки (23.12.2026, update-48): лише ті, що поставила людина з цього чату
--- (тільки вона може їх прийняти); null — таких немає, тоді й рядка немає
+-- рядки підсумку про завдання (23.12.2026, update-48, 49); кожен — лише коли є що показати, null — немає жодного:
+-- «чекають перевірки» — ті, що поставила людина з цього чату (тільки вона може їх прийняти);
+-- «прострочені» — невиконані, у яких минув день або година (як tkLate у js/admin.js): власниці й адміну — усі, крім чужих особистих нагадувань
 create or replace function nana_priv.dsum_tasks(p_chat bigint) returns text
 language plpgsql stable security definer set search_path = public as $$
-declare n int; who text; site text;
+declare n int; who text; lnk text; txt text;
 begin
+  select '<a href="' || nana_priv.h(regexp_replace(coalesce(nullif(site_url, ''), 'https://nanastudio.com.ua/'), '#.*$', '')) || '#/staff/tasks">' into lnk from settings where id = 1;
   select count(distinct p.task_id), string_agg(distinct nana_priv.h(s.first_name), ', ') into n, who
     from task_people p join tasks a on a.id = p.task_id join staff s on s.id = p.staff_id join staff c on c.id = a.created_by
    where p.done_at is not null and p.checked_at is null and c.is_active and c.tg_chat_id = p_chat;
-  if n = 0 then return null; end if;
-  select regexp_replace(coalesce(nullif(site_url, ''), 'https://nanastudio.com.ua/'), '#.*$', '') into site from settings where id = 1;
-  return '👀 <a href="' || nana_priv.h(site) || '#/staff/tasks">Завдання чекають перевірки: ' || n || '</a> (' || who || ')';
+  if n > 0 then txt := '👀 ' || lnk || 'Завдання чекають перевірки: ' || n || '</a> (' || who || ')'; end if;
+  select count(distinct p.task_id), string_agg(distinct nana_priv.h(s.first_name), ', ') into n, who
+    from task_people p join tasks a on a.id = p.task_id join staff s on s.id = p.staff_id
+   where p.done_at is null and a.day + coalesce(a.at_time, time '24:00') <= now() at time zone 'Europe/Kyiv'
+     and exists (select 1 from staff c where c.is_active and c.tg_chat_id = p_chat and (c.id = a.created_by or (c.role in ('owner', 'admin') and not a.personal)));
+  if n > 0 then txt := concat_ws(E'\n', txt, '⏰ ' || lnk || 'Прострочені завдання: ' || n || '</a> (' || who || ')'); end if;
+  return txt;
 end $$;
 revoke execute on function nana_priv.dsum_tasks(bigint) from public, anon, authenticated;
 
