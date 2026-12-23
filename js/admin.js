@@ -847,7 +847,8 @@ const Admin = (() => {
     const s = sheet({ title: t ? 'Змінити завдання' : boss ? 'Нове завдання' : 'Нове нагадування', body: `
       <label class="lb" for="tk-t">Що зробити</label><input class="inp" id="tk-t" maxlength="200" value="${t ? esc(t.title) : ''}" placeholder="Наприклад, замовити гель-лаки" autocomplete="off" autofocus>
       ${boss ? `<label class="lb">Хто відповідає</label><div class="chips" id="tk-p">${ppl.map((p) => `<button type="button" class="chip ${sel.has(p.id) ? 'on' : ''}" data-s="${p.id}" aria-pressed="${sel.has(p.id)}" title="${p.id === me.id ? 'Нагадування собі' : esc(fullName(p))}">${p.id === me.id ? 'Я' : esc(p.first_name)}</button>`).join('')}</div>` : ''}
-      <div class="two tk-dt"><div><label class="lb" for="tk-d">Дата</label><input class="inp" type="date" id="tk-d" value="${t?.day || ''}"></div>
+      <div class="tk-do" id="tk-do">Виконати ДО</div>
+      <div class="two tk-dt" role="group" aria-labelledby="tk-do"><div><label class="lb" for="tk-d">Дата</label><input class="inp" type="date" id="tk-d" value="${t?.day || ''}"></div>
         <div><label class="lb" for="tk-h">Час</label><input class="inp" type="time" id="tk-h" step="300" value="${t?.at_time ? t.at_time.slice(0, 5) : ''}"></div></div>
       <div class="tk-q"><button type="button" class="btn sm" data-q="0" title="Поставити сьогоднішню дату">Сьогодні</button><button type="button" class="btn sm" data-q="1" title="Поставити завтрашню дату">Завтра</button><button type="button" class="btn sm" data-q="7" title="Дата через тиждень">+7 днів</button><button type="button" class="btn sm" data-q="" title="Прибрати дату й час">Без дати</button></div>
       <div class="hint" id="tk-i" aria-live="polite"></div>
