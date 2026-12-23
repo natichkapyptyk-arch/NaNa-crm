@@ -748,7 +748,7 @@ const Admin = (() => {
       const showDone = !!S().tkDone;
       body.innerHTML = (boss ? `<div class="chips scroll mb" id="tk-who">${[['all', 'Усі'], [me.id, 'Мої']].concat(ppl.map((p) => [p.id, p.first_name])).map(([k, n]) => `<button class="chip ${who === k ? 'on' : ''}" data-w="${k}" title="${k === 'all' ? 'Завдання всіх' : k === me.id ? 'Лише мої завдання' : 'Лише завдання: ' + esc(n)}">${esc(n)}${openN(k) ? ` <span class="n">${openN(k)}</span>` : ''}</button>`).join('')}</div>` : '')
         + (G.map(([n, l]) => `<h3 class="tk-h ${n === 'Прострочені' ? 'late' : ''}">${n} <span class="mut sm">${l.length}</span></h3>${l.map(row).join('')}`).join('')
-          || `<div class="card empty"><div class="big">✅</div>${done.length ? 'Усе виконано' : 'Завдань поки немає'}<div class="sm mt">${boss ? 'Натисніть «+ Завдання»: оберіть, хто відповідає і до коли. Бот напише й нагадає.' : 'Тут будуть завдання від власниці. Собі можна додати нагадування — бот напише в потрібний час.'}</div></div>`)
+          || `<div class="card empty"><div class="big">✅</div>${done.length ? 'Усе виконано' : 'Завдань поки немає'}<div class="sm mt">${boss ? 'Натисніть «+ Завдання»: оберіть, хто відповідає і до коли. Бот напише й нагадає.' : 'Тут будуть завдання від власниці. Собі можна додати нагадування — бот напише одразу й нагадає в потрібний час.'}</div></div>`)
         + (done.length ? `<button class="btn sm mt" id="tk-dn" aria-expanded="${showDone}" title="Виконані за останні 30 днів">${showDone ? 'Сховати' : 'Показати'} виконані · ${done.length}</button><div id="tk-dl" class="mt" ${showDone ? '' : 'hidden'}>${done.map(row).join('')}</div>` : '');
       $$('[data-w]', body).forEach((b) => (b.onclick = () => { ls.set('tk.who', b.dataset.w); draw(); }));
       const dn = $('#tk-dn', body); if (dn) dn.onclick = () => { S().tkDone = !showDone; draw(); };
@@ -794,11 +794,11 @@ const Admin = (() => {
     f('x').onclick = () => s.close();
     const dirty = watchDirty(s.el, f('ok'), { sheet: s, label: t ? '💾 Зберегти зміни' : '💾 Зберегти' });
     const hint = () => {
-      let d = f('d').value, h = f('h').value; const oth = [...sel].filter((id) => id !== me.id);
+      let d = f('d').value, h = f('h').value; const fresh = !t || [...sel].some((id) => !had.includes(id));   // бот одразу пише лише новим відповідальним (собі теж)
       const noTg = [...sel].map((id) => Staff.byId(id)).filter((p) => p && (!p.tg_chat_id || p.notify?.tg === false || p.notify?.task === false));
       f('h').disabled = !d; if (!d && h) f('h').value = '';
       const late = d && !f('h').value && kDate(d, hr * 60).getTime() < nowMs();   // сьогодні без часу, а ранкове нагадування вже минуло
-      f('i').innerHTML = (oth.length ? 'Бот одразу напише про завдання' + (d ? ' і нагадає ' : '. Без дати нагадувань не буде.') : d ? 'Бот нагадає ' : 'Без дати бот не нагадуватиме — запис буде лише в цьому списку.')
+      f('i').innerHTML = (fresh ? 'Бот одразу напише про завдання' + (d ? ' і нагадає ' : '. Без дати нагадувань не буде.') : d ? 'Бот нагадає ' : 'Без дати бот не нагадуватиме.')
         + (d ? `<b>${late ? 'завтра' : esc(tkLow(relDay(d)))} о ${esc(f('h').value || toHM(hr * 60))}</b>, якщо ще не виконано.` + (late && d === today() ? ' Щоб нагадав сьогодні, вкажіть час.' : ' Потім — зранку, до трьох днів поспіль.') : '')
         + (noTg.length ? `<div class="tk-w">⚠️ ${noTg.map((p) => esc(p.id === me.id ? 'Ви' : p.first_name)).join(', ')}: повідомлення в боті не прийдуть — Telegram не підключено або вимкнено в картці.</div>` : '');
     };

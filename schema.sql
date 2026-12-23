@@ -2581,7 +2581,7 @@ begin
 end $$;
 revoke execute on function nana_priv.task_mark(uuid, boolean, uuid) from public, anon, authenticated;
 
--- нове завдання (p_id = null) або зміна наявного; новим відповідальним одразу пише бот (собі — ні)
+-- нове завдання (p_id = null) або зміна наявного; новим відповідальним одразу пише бот (собі теж, update-44)
 create or replace function task_save(p_id uuid, p_title text, p_note text, p_day date, p_time time, p_people uuid[]) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare m uuid := me(); boss boolean := coalesce(is_boss(), false); a tasks; ids uuid[]; fresh uuid[]; v uuid := p_id; hh int; x uuid;
@@ -2612,7 +2612,7 @@ begin
   with n as (
     insert into task_people (task_id, staff_id, next_at) select v, u, nana_priv.task_next(p_day, tm, hh) from unnest(ids) u
       on conflict (task_id, staff_id) do nothing returning id, staff_id)
-  select array_agg(n.id) into fresh from n where n.staff_id <> m;
+  select array_agg(n.id) into fresh from n;
   update tasks set done_at = case when exists (select 1 from task_people q where q.task_id = v and q.done_at is null) then null else coalesce(done_at, now()) end where id = v;
   foreach x in array coalesce(fresh, '{}'::uuid[]) loop perform nana_priv.task_post(x, true); end loop;
   return v;
