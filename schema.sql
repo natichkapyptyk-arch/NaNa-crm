@@ -1646,7 +1646,7 @@ declare
 begin
   -- нові записи (візити), створені сьогодні
   select count(distinct a.visit_id), count(distinct a.visit_id) filter (where v.source = 'online') into n_new, n_online
-    from appointments a join visits v on v.id = a.visit_id where not a.demo and a.created_at >= f and a.created_at < t;
+    from appointments a join visits v on v.id = a.visit_id where not a.demo and v.created_at >= f and v.created_at < t;
   -- скасування й перенесення сьогодні (з історії записів)
   select count(distinct l.appointment_id) filter (where l.what like 'Скасовано%'),
          count(distinct l.appointment_id) filter (where l.what like 'Скасовано%' and a.cancelled_by = 'client'),
