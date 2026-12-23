@@ -700,6 +700,135 @@ const Admin = (() => {
     });
   }
 
+  /* ================= ЗАВДАННЯ — завдання й нагадування: хто відповідає, до коли, «виконано»; бот нагадує (update-42) ================= */
+  const tkMine = (t) => t.task_people.find((p) => p.staff_id === S().me.id);
+  const tkCan = (t) => t.created_by === S().me.id || (isBoss() && !t.personal);   // змінити, видалити, позначити за іншу
+  const tkName = (id) => { const p = Staff.byId(id); return p ? p.first_name : 'Видалена'; };
+  const tkLate = (t) => !!t.day && (t.day < today() || (t.day === today() && !!t.at_time && kDate(t.day, toMin(t.at_time)).getTime() < nowMs()));
+  const tkWhen = (t) => (t.day ? relDay(t.day) + (t.at_time ? ` о ${t.at_time.slice(0, 5)}` : '') : 'без дати');
+  const tkLow = (s) => s.charAt(0).toLowerCase() + s.slice(1);   // «Завтра» → «завтра» посеред речення
+  const tkErr = (e) => (/PGRST20[25]|task_|tasks/.test(`${e.code} ${e.message}`) && /find|exist/i.test(e.message) ? 'Спершу потрібне оновлення бази (update-42)' : errMsg(e));
+  async function tkLoad() {   // усі невиконані + виконані за 30 днів
+    const l = await qAll(() => sb.from('tasks').select('id,title,note,day,at_time,personal,created_by,created_at,done_at,task_people(id,staff_id,done_at)')
+      .or(`done_at.is.null,done_at.gte.${kDate(addDays(today(), -30), 0).toISOString()}`).order('created_at').order('id'));
+    const nm = (p) => Staff.S.staff.findIndex((s) => s.id === p.staff_id);
+    l.forEach((t) => t.task_people.sort((a, b) => nm(a) - nm(b)));
+    // «Переглянути як …»: показуємо лише те, що бачить ця співробітниця
+    return isBoss() ? l : l.filter((t) => tkMine(t) || t.created_by === S().me.id);
+  }
+  async function tasks(main) {
+    const boss = isBoss(), me = S().me;
+    main.innerHTML = `<div class="pg-h"><h1>Завдання</h1><button class="btn pri" id="tk-new" title="${boss ? 'Поставити завдання або нагадування собі чи іншим' : 'Додати нагадування собі'}">${IC.plus} ${boss ? 'Завдання' : 'Нагадування'}</button></div><div id="tk-body"><div class="spin"></div></div>`;
+    const again = () => { Staff.taskBadge(); if (main.isConnected && $('#tk-body', main)) draw(); };
+    $('#tk-new', main).onclick = () => taskSheet(null, again);
+    async function draw() {
+      const body = $('#tk-body', main); let all;
+      try { all = await tkLoad(); } catch (e) { body.innerHTML = `<div class="card empty">${esc(tkErr(e))}</div>`; return; }
+      if (!body.isConnected) return;
+      // чиї завдання: усі / мої / однієї людини (лише власниця й адмін); інші бачать свої
+      const ppl = S().staff.filter((p) => p.id !== me.id && all.some((t) => t.task_people.some((x) => x.staff_id === p.id)));
+      let who = boss ? ls.get('tk.who', 'all') : me.id; if (who !== 'all' && who !== me.id && !ppl.some((p) => p.id === who)) who = boss ? 'all' : me.id;
+      const pOf = (t) => (who === 'all' ? null : t.task_people.find((p) => p.staff_id === who));
+      const isDone = (t) => (who === 'all' ? !!t.done_at : !!pOf(t)?.done_at);
+      const list = all.filter((t) => who === 'all' || pOf(t));
+      const openN = (id) => all.filter((t) => (id === 'all' ? !t.done_at : t.task_people.some((p) => p.staff_id === id && !p.done_at))).length;
+      const key = (t) => (t.day || '9999') + (t.at_time || '99');
+      const open = list.filter((t) => !isDone(t)).sort((a, b) => key(a).localeCompare(key(b))), done = list.filter(isDone)
+        .sort((a, b) => String(pOf(b)?.done_at || b.done_at).localeCompare(String(pOf(a)?.done_at || a.done_at)));
+      const G = [['Прострочені', open.filter(tkLate)], ['Сьогодні', open.filter((t) => t.day === today() && !tkLate(t))], ['Далі', open.filter((t) => t.day > today())], ['Без дати', open.filter((t) => !t.day)]].filter((g) => g[1].length);
+      const row = (t) => {
+        // кружечок: своє завдання або єдиної відповідальної; коли відповідальних кілька — стан кожної у вікні завдання
+        const my = tkMine(t), p = pOf(t) || my || (t.task_people.length === 1 ? t.task_people[0] : null), can = p && (p === my || tkCan(t)), d = p ? !!p.done_at : !!t.done_at;
+        const many = t.task_people.length > 1, onlyMe = !many && my;
+        const names = t.task_people.map((x) => `<span class="${x.done_at ? 'ok' : ''}">${x.done_at ? '✓ ' : ''}${esc(x.staff_id === me.id ? 'Я' : tkName(x.staff_id))}</span>`).join(', ');
+        return `<div class="list-row tk ${isDone(t) ? 'off' : ''}" data-t="${t.id}" role="button" tabindex="0" title="${tkCan(t) ? 'Відкрити, змінити або видалити' : 'Відкрити завдання'}">
+          <button type="button" class="tk-c ${d ? 'on' : ''}" ${can ? `data-p="${p.id}" data-d="${d ? 1 : 0}"` : 'data-open'} aria-label="${d ? 'Повернути в роботу' : 'Позначити виконаним'}" title="${can ? (d ? 'Повернути в роботу' : 'Позначити виконаним') + (p === my ? '' : ' за: ' + esc(tkName(p.staff_id))) : 'Хто вже виконав'}">${d ? '✓' : !p && many ? t.task_people.filter((x) => x.done_at).length + '/' + t.task_people.length : ''}</button>
+          <div class="grow"><div class="nm">${esc(t.title)}</div>${t.note ? `<div class="sub ell">💬 ${esc(t.note)}</div>` : ''}
+            <div class="sub tk-m"><span class="${!isDone(t) && tkLate(t) ? 'late' : ''}">🗓 ${esc(tkWhen(t))}</span>${boss && !(onlyMe && who === me.id) ? `<span>👤 ${names}</span>` : many ? `<span>👤 ${names}</span>` : ''}${t.created_by && t.created_by !== me.id ? `<span>✍️ ${esc(tkName(t.created_by))}</span>` : ''}</div></div></div>`; };
+      const showDone = !!S().tkDone;
+      body.innerHTML = (boss ? `<div class="chips scroll mb" id="tk-who">${[['all', 'Усі'], [me.id, 'Мої']].concat(ppl.map((p) => [p.id, p.first_name])).map(([k, n]) => `<button class="chip ${who === k ? 'on' : ''}" data-w="${k}" title="${k === 'all' ? 'Завдання всіх' : k === me.id ? 'Лише мої завдання' : 'Лише завдання: ' + esc(n)}">${esc(n)}${openN(k) ? ` <span class="n">${openN(k)}</span>` : ''}</button>`).join('')}</div>` : '')
+        + (G.map(([n, l]) => `<h3 class="tk-h ${n === 'Прострочені' ? 'late' : ''}">${n} <span class="mut sm">${l.length}</span></h3>${l.map(row).join('')}`).join('')
+          || `<div class="card empty"><div class="big">✅</div>${done.length ? 'Усе виконано' : 'Завдань поки немає'}<div class="sm mt">${boss ? 'Натисніть «+ Завдання»: оберіть, хто відповідає і до коли. Бот напише й нагадає.' : 'Тут будуть завдання від власниці. Собі можна додати нагадування — бот напише в потрібний час.'}</div></div>`)
+        + (done.length ? `<button class="btn sm mt" id="tk-dn" aria-expanded="${showDone}" title="Виконані за останні 30 днів">${showDone ? 'Сховати' : 'Показати'} виконані · ${done.length}</button><div id="tk-dl" class="mt" ${showDone ? '' : 'hidden'}>${done.map(row).join('')}</div>` : '');
+      $$('[data-w]', body).forEach((b) => (b.onclick = () => { ls.set('tk.who', b.dataset.w); draw(); }));
+      const dn = $('#tk-dn', body); if (dn) dn.onclick = () => { S().tkDone = !showDone; draw(); };
+      $$('.tk', body).forEach((el) => {
+        const t = all.find((x) => x.id === el.dataset.t), opn = () => (tkCan(t) ? taskSheet(t, again) : taskView(t, again));
+        el.onclick = opn; el.onkeydown = (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); opn(); } };
+        const c = $('.tk-c[data-p]', el); if (c) c.onclick = async (e) => { e.stopPropagation(); if (c.disabled) return; c.disabled = true;
+          if (await tkMark(c.dataset.p, c.dataset.d !== '1')) again(); else c.disabled = false; };
+      });
+    }
+    await draw();
+  }
+  async function tkMark(person, done) {
+    const { error } = await sb.rpc('task_done', { p_person: person, p_done: done });
+    if (error) { toast(tkErr(error), 'bad', 5000); return false; }
+    toast(done ? 'Виконано 💛' : 'Повернуто в роботу'); return true;
+  }
+  // завдання від власниці очима відповідальної: прочитати й позначити
+  function taskView(t, done) {
+    const my = tkMine(t), oth = t.task_people.filter((p) => p !== my);
+    const s = sheet({ title: 'Завдання', body: `<div class="tk-tt">${esc(t.title)}</div>${t.note ? `<p class="tk-note">${esc(t.note)}</p>` : ''}
+      <dl class="kv mt"><dt>Термін</dt><dd>${esc(tkWhen(t))}</dd>${t.created_by ? `<dt>Від кого</dt><dd>${esc(tkName(t.created_by))}</dd>` : ''}${oth.length ? `<dt>Разом із</dt><dd>${oth.map((p) => esc(tkName(p.staff_id)) + (p.done_at ? ' ✓' : '')).join(', ')}</dd>` : ''}</dl>`,
+      foot: `<button class="btn" data-c title="Закрити вікно">Закрити</button>${my ? `<button class="btn ${my.done_at ? '' : 'pri'}" data-o title="${my.done_at ? 'Завдання ще не виконано' : 'Позначити виконаним'}">${my.done_at ? 'Повернути в роботу' : '✓ Виконано'}</button>` : ''}` });
+    $('[data-c]', s.el).onclick = () => s.close();
+    const o = $('[data-o]', s.el); if (o) o.onclick = () => busy(o, async () => { if (await tkMark(my.id, !my.done_at)) { s.close(); done(); } });
+  }
+  // нове завдання (t = null) або зміна наявного; майстриня додає лише нагадування собі
+  function taskSheet(t, done) {
+    const boss = isBoss(), me = S().me, f = (i) => $('#tk-' + i, s.el), hr = +(S().settings?.task_hour ?? 10);
+    const had = t ? t.task_people.map((p) => p.staff_id) : [];
+    const ppl = [me, ...S().staff.filter((p) => p.id !== me.id && (p.is_active || had.includes(p.id)))];
+    const sel = new Set(t ? had : boss ? [] : [me.id]);
+    const s = sheet({ title: t ? 'Змінити завдання' : boss ? 'Нове завдання' : 'Нове нагадування', body: `
+      <label class="lb" for="tk-t">Що зробити</label><input class="inp" id="tk-t" maxlength="200" value="${t ? esc(t.title) : ''}" placeholder="Наприклад, замовити гель-лаки" autocomplete="off" autofocus>
+      ${boss ? `<label class="lb">Хто відповідає</label><div class="chips" id="tk-p">${ppl.map((p) => `<button type="button" class="chip ${sel.has(p.id) ? 'on' : ''}" data-s="${p.id}" aria-pressed="${sel.has(p.id)}" title="${p.id === me.id ? 'Нагадування собі' : esc(fullName(p))}">${p.id === me.id ? 'Я' : esc(p.first_name)}</button>`).join('')}</div>` : ''}
+      <div class="two tk-dt"><div><label class="lb" for="tk-d">Дата</label><input class="inp" type="date" id="tk-d" value="${t?.day || ''}"></div>
+        <div><label class="lb" for="tk-h">Час</label><input class="inp" type="time" id="tk-h" step="300" value="${t?.at_time ? t.at_time.slice(0, 5) : ''}"></div></div>
+      <div class="tk-q"><button type="button" class="btn sm" data-q="0" title="Поставити сьогоднішню дату">Сьогодні</button><button type="button" class="btn sm" data-q="1" title="Поставити завтрашню дату">Завтра</button><button type="button" class="btn sm" data-q="7" title="Дата через тиждень">+7 днів</button><button type="button" class="btn sm" data-q="" title="Прибрати дату й час">Без дати</button></div>
+      <div class="hint" id="tk-i" aria-live="polite"></div>
+      <label class="lb" for="tk-n">Коментар</label><textarea class="inp" id="tk-n" maxlength="2000" placeholder="Деталі, посилання, що саме купити…">${t ? esc(t.note || '') : ''}</textarea>
+      ${t ? '<div class="sect" id="tk-st"></div>' : ''}`,
+      foot: `${t ? '<button class="btn red" id="tk-del" title="Видалити завдання для всіх">Видалити</button>' : ''}<button class="btn" id="tk-x" title="Закрити без збереження">Скасувати</button><button class="btn pri" id="tk-ok" title="${t ? 'Зберегти зміни' : 'Поставити завдання'}">Зберегти</button>` });
+    f('x').onclick = () => s.close();
+    const dirty = watchDirty(s.el, f('ok'), { sheet: s, label: t ? '💾 Зберегти зміни' : '💾 Зберегти' });
+    const hint = () => {
+      let d = f('d').value, h = f('h').value; const oth = [...sel].filter((id) => id !== me.id);
+      const noTg = [...sel].map((id) => Staff.byId(id)).filter((p) => p && (!p.tg_chat_id || p.notify?.tg === false || p.notify?.task === false));
+      f('h').disabled = !d; if (!d && h) f('h').value = '';
+      const late = d && !f('h').value && kDate(d, hr * 60).getTime() < nowMs();   // сьогодні без часу, а ранкове нагадування вже минуло
+      f('i').innerHTML = (oth.length ? 'Бот одразу напише про завдання' + (d ? ' і нагадає ' : '. Без дати нагадувань не буде.') : d ? 'Бот нагадає ' : 'Без дати бот не нагадуватиме — запис буде лише в цьому списку.')
+        + (d ? `<b>${late ? 'завтра' : esc(tkLow(relDay(d)))} о ${esc(f('h').value || toHM(hr * 60))}</b>, якщо ще не виконано.` + (late && d === today() ? ' Щоб нагадав сьогодні, вкажіть час.' : ' Потім — зранку, до трьох днів поспіль.') : '')
+        + (noTg.length ? `<div class="tk-w">⚠️ ${noTg.map((p) => esc(p.id === me.id ? 'Ви' : p.first_name)).join(', ')}: повідомлення в боті не прийдуть — Telegram не підключено або вимкнено в картці.</div>` : '');
+    };
+    $$('[data-s]', s.el).forEach((b) => (b.onclick = () => { const id = b.dataset.s; sel.has(id) ? sel.delete(id) : sel.add(id); b.classList.toggle('on', sel.has(id)); b.setAttribute('aria-pressed', sel.has(id)); hint(); }));
+    $$('[data-q]', s.el).forEach((b) => (b.onclick = () => { f('d').value = b.dataset.q === '' ? '' : addDays(today(), +b.dataset.q); f('d').dispatchEvent(new Event('input', { bubbles: true })); }));
+    f('d').addEventListener('input', hint); f('h').addEventListener('input', hint); hint(); dirty.reset();
+    // хто вже виконав — у вікні наявного завдання
+    const state = () => { const el = f('st'); if (!el) return;
+      el.innerHTML = `<h3>Виконання</h3>${t.task_people.map((p) => `<div class="row sp tk-r"><span class="${p.done_at ? 'ok' : 'mut'}"><b>${esc(p.staff_id === me.id ? 'Я' : tkName(p.staff_id))}</b> — ${p.done_at ? 'виконано ' + esc(tkLow(relDay(dayOf(p.done_at)))) + ', ' + fmtT(p.done_at) : 'ще ні'}</span><button type="button" class="btn sm ${p.done_at ? '' : 'okb'}" data-m="${p.id}" title="${p.done_at ? 'Завдання ще не виконано' : 'Позначити виконаним'}">${p.done_at ? 'Повернути' : '✓ Виконано'}</button></div>`).join('')}`;
+      $$('[data-m]', el).forEach((b) => (b.onclick = () => busy(b, async () => { const p = t.task_people.find((x) => x.id === b.dataset.m);
+        if (await tkMark(p.id, !p.done_at)) { p.done_at = p.done_at ? null : new Date(nowMs()).toISOString(); done(); setTimeout(state, 0); } }))); };
+    state();
+    f('ok').onclick = (e) => busy(e.currentTarget, async () => {
+      const title = f('t').value.trim(), day = f('d').value || null, time = (day && f('h').value) || null;
+      if (!title) { f('t').focus(); return toast('Напишіть, що треба зробити', 'bad'); }
+      if (!sel.size) return toast('Оберіть, хто відповідає', 'bad');
+      if (t && !dirty.isDirty()) return s.close();
+      const moved = !t || day !== t.day || (time || '') !== (t.at_time || '').slice(0, 5);
+      if (day && moved && kDate(day, time ? toMin(time) : 1439).getTime() < nowMs()) return toast(day < today() ? 'Ця дата вже минула' : 'Цей час уже минув', 'bad');
+      const { error } = await sb.rpc('task_save', { p_id: t ? t.id : null, p_title: title, p_note: f('n').value.trim() || null, p_day: day, p_time: time, p_people: [...sel] });
+      if (error) return toast(tkErr(error), 'bad', 5000);
+      dirty.reset(); s.close(); toast(t ? 'Завдання змінено' : [...sel].some((id) => id !== me.id) ? 'Завдання поставлено' : 'Нагадування додано'); done();
+    });
+    if (t) f('del').onclick = (e) => busy(e.currentTarget, async () => {
+      if (!(await confirmBox('Видалити завдання?', { ok: 'Видалити', danger: true, sub: `«${esc(t.title)}» зникне в усіх відповідальних. Повернути його не можна.` }))) return;
+      const { error } = await sb.rpc('task_delete', { p_id: t.id }); if (error) return toast(tkErr(error), 'bad', 5000);
+      dirty.reset(); s.close(); toast('Завдання видалено'); done();
+    });
+  }
+
   /* ================= МАТЕРІАЛИ — облік матеріалів студії: залишки, мінімум, купили / використали, перерахунок (власниця й адмін) ================= */
   const M_AREAS = ['Манікюр', 'Брови', 'Вії', 'Загальне'];
   const M_UNITS = ['шт', 'уп.', 'фл.', 'пара', 'банка', 'рулон', 'г', 'мл'];
@@ -1111,7 +1240,7 @@ const Admin = (() => {
               + '<div class="empty" id="ms-none" hidden>Послуг не знайдено</div>'; })()}
           <div class="hint">Колонки: тривалість (хв) і ціна (₴) саме в цього майстра.</div></div>
         <div class="card"><h3>Сповіщення</h3>
-          <div class="col">${[['new', 'Нові записи'], ['cancel', 'Скасування'], ['move', 'Перенесення'], ['confirm', 'Клієнт підтвердив візит (✅ у боті)'], ['daily', 'Розклад на день зранку (у Telegram)'], ['close', 'Ввечері: «чи закрила записи?» (у Telegram)'], ['tomorrow', 'Ввечері: записи на завтра (у Telegram)'], ['unclosed', 'Зранку: незакриті записи (у Telegram)'], ['open', 'З 22-го: «відкрий графік на наступний місяць» (у Telegram)'], ['report', '1 числа: звіт за місяць з Excel (лише власниця / адмін)'], ['weekly', 'Понеділок: підсумок тижня (лише власниця / адмін)'], ['dsum', 'Ввечері: підсумок дня (лише власниця / адмін)'], ['backup', 'Неділя: резервна копія бази в Excel (лише власниця / адмін)'], ['self', 'Мої власні дії (записала, перенесла, скасувала) — теж у Telegram']].map(([k, n]) => `<label class="sw" ${k === 'report' || k === 'weekly' || k === 'dsum' || k === 'backup' ? `data-boss-nt ${p.role === 'master' ? 'hidden' : ''}` : ''} title="Отримувати сповіщення: ${n.toLowerCase()}"><input type="checkbox" data-nt="${k}" ${(k === 'self' ? nt[k] === true : nt[k] !== false) ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>${n}</span></label>`).join('')}
+          <div class="col">${[['new', 'Нові записи'], ['cancel', 'Скасування'], ['move', 'Перенесення'], ['confirm', 'Клієнт підтвердив візит (✅ у боті)'], ['daily', 'Розклад на день зранку (у Telegram)'], ['close', 'Ввечері: «чи закрила записи?» (у Telegram)'], ['tomorrow', 'Ввечері: записи на завтра (у Telegram)'], ['unclosed', 'Зранку: незакриті записи (у Telegram)'], ...('task_hour' in (S().settings || {}) ? [['task', 'Завдання й нагадування (у Telegram)']] : []), ['open', 'З 22-го: «відкрий графік на наступний місяць» (у Telegram)'], ['report', '1 числа: звіт за місяць з Excel (лише власниця / адмін)'], ['weekly', 'Понеділок: підсумок тижня (лише власниця / адмін)'], ['dsum', 'Ввечері: підсумок дня (лише власниця / адмін)'], ['backup', 'Неділя: резервна копія бази в Excel (лише власниця / адмін)'], ['self', 'Мої власні дії (записала, перенесла, скасувала) — теж у Telegram']].map(([k, n]) => `<label class="sw" ${k === 'report' || k === 'weekly' || k === 'dsum' || k === 'backup' ? `data-boss-nt ${p.role === 'master' ? 'hidden' : ''}` : ''} title="Отримувати сповіщення: ${n.toLowerCase()}"><input type="checkbox" data-nt="${k}" ${(k === 'self' ? nt[k] === true : nt[k] !== false) ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>${n}</span></label>`).join('')}
           <label class="sw" title="Дублювати сповіщення в Telegram"><input type="checkbox" data-nt="tg" ${nt.tg !== false ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>Надсилати в Telegram</span></label>
           <label class="sw" title="Кнопки й посилання з бота відкриватимуть СРМ за запасною адресою. Увімкніть, якщо основний сайт не відкривається через мобільний інтернет"><input type="checkbox" data-nt="alt" ${nt.alt === true ? 'checked' : ''} ${can ? '' : 'disabled'}><i></i><span>Посилання з бота — на запасну адресу <span class="mut sm">(якщо сайт не відкривається через мобільний інтернет)</span></span></label></div>
           <div class="hint">${p.role === 'master' ? 'Майстер отримує сповіщення лише про свої записи, а зранку — розклад лише своїх записів.' : 'Власниця й адмін отримують сповіщення про всі записи, а зранку — розклад усього салону.'}</div>
@@ -1461,5 +1590,5 @@ const Admin = (() => {
     })) { sDirty.reset(); const st = $('#s-auto', main); if (st) st.textContent = (quiet ? '✓ Збережено автоматично о ' : '✓ Збережено о ') + new Intl.DateTimeFormat('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }).format(new Date()); } };
   }
 
-  return { dash, earn, salary, stock, services, team, settings };
+  return { dash, earn, salary, stock, services, team, settings, tasks };
 })();

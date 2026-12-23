@@ -117,10 +117,12 @@ const Staff = (() => {
   }
 
   /* ================= каркас ================= */
+  const tasksOn = () => !!S.settings && 'task_hour' in S.settings;   // розділ зʼявляється сам, коли запущено update-42
   const NAV = () => [
     ['cal', 'Календар', IC.cal, true],
     ['clients', 'Клієнти', IC.users, true],
     ['sched', 'Графік', IC.clock, true],
+    ['tasks', 'Завдання', IC.task, tasksOn()],
     ['dash', 'Дашборд', IC.chart, seesMoney()],
     ['earn', 'Мій заробіток', IC.wallet, S.me.is_bookable || !isBoss()],
     ['salary', 'Зарплата', IC.cash, isOwner()],   // лише власниці (Наталія й Анастасія); інші — «Мій заробіток»
@@ -129,7 +131,7 @@ const Staff = (() => {
     ['team', isBoss() ? 'Персонал' : 'Моя картка', IC.user, true],
     ['settings', 'Налаштування', IC.gear, isBoss()],
   ].filter((x) => x[3]);
-  const TIPS = { cal: 'Записи на день по майстрах', clients: 'База клієнтів, історія, застарілі', sched: 'Години роботи, вихідні, закритий час', dash: 'Гроші, статистика, транзакції',
+  const TIPS = { cal: 'Записи на день по майстрах', clients: 'База клієнтів, історія, застарілі', sched: 'Години роботи, вихідні, закритий час', dash: 'Гроші, статистика, транзакції', tasks: 'Завдання й нагадування: хто, що і до коли',
     earn: 'Мій відсоток і заробіток за період', salary: 'Заробіток кожного співробітника за період', stock: 'Залишки матеріалів, що купити, перерахунок', services: 'Послуги, ціни, тривалість', team: 'Картки співробітників', settings: 'Налаштування салону і запису' };
   function shell(page) {
     if (!$('#st-main')) {
@@ -144,7 +146,7 @@ const Staff = (() => {
       pollNotif(); clearInterval(S.poll); S.poll = setInterval(pollNotif, 30000);
     }
     const nav = NAV();
-    $('#st-nav').innerHTML = nav.map(([k, n, ic]) => `<a href="#/staff/${k}" class="${k === page ? 'on' : ''}" title="${TIPS[k]}">${ic}<span>${n}</span></a>`).join('') +
+    $('#st-nav').innerHTML = nav.map(([k, n, ic]) => `<a href="#/staff/${k}" class="${k === page ? 'on' : ''}" title="${TIPS[k]}">${ic}<span>${n}</span>${k === 'tasks' ? TB : ''}</a>`).join('') +
       `<div class="sep"></div><a href="#/book" target="_blank" title="Відкрити сторінку онлайн-запису, яку бачать клієнти">${IC.globe.replace('width="14" height="14"', 'width="20" height="20"')}<span>Сторінка запису</span></a>
        <a href="javascript:void 0" id="nav-th" title="Світла або темна тема">${THEMES[themeNow()][0]}<span>Тема: ${THEMES[themeNow()][1].toLowerCase()}</span></a>
        ${isStandalone() ? '' : `<a href="javascript:void 0" id="nav-app" title="Встановити панель як застосунок на телефон або компʼютер">📲<span>На телефон</span></a>`}
@@ -154,14 +156,14 @@ const Staff = (() => {
     $('#nav-th').onclick = () => themeSheet((t) => { $('#nav-th').innerHTML = `${THEMES[t][0]}<span>Тема: ${THEMES[t][1].toLowerCase()}</span>`; });
     const main4 = ['cal', 'clients', 'sched', seesMoney() ? 'dash' : isBoss() ? 'team' : 'earn'];
     $('#st-tabs').innerHTML = nav.filter((x) => main4.includes(x[0])).map(([k, n, ic]) => `<a href="#/staff/${k}" class="${k === page ? 'on' : ''}" title="${TIPS[k]}">${ic}<span>${n.replace('Мій заробіток', 'Заробіток')}</span></a>`).join('') +
-      `<a href="javascript:void 0" id="tab-more" class="${main4.includes(page) ? '' : 'on'}" title="Інші розділи">${IC.more}<span>Ще</span></a>`;
+      `<a href="javascript:void 0" id="tab-more" class="${main4.includes(page) ? '' : 'on'}" title="Інші розділи">${IC.more}<span>Ще</span>${tasksOn() ? TB : ''}</a>`; paintTasks();
     $('#tab-more').onclick = () => {
-      const s = sheet({ title: 'Розділи', body: nav.filter((x) => !main4.includes(x[0])).map(([k, n, ic]) => `<a class="list-row" href="#/staff/${k}" title="${TIPS[k]}"><span style="width:22px">${ic}</span><div class="grow nm">${n}</div>${IC.fwd}</a>`).join('') +
+      const s = sheet({ title: 'Розділи', body: nav.filter((x) => !main4.includes(x[0])).map(([k, n, ic]) => `<a class="list-row" href="#/staff/${k}" title="${TIPS[k]}"><span style="width:22px">${ic}</span><div class="grow nm">${n}</div>${k === 'tasks' ? TB : ''}${IC.fwd}</a>`).join('') +
         `<a class="list-row" href="#/book" target="_blank" title="Сторінка, яку бачать клієнти"><span style="width:22px">${IC.globe}</span><div class="grow nm">Сторінка онлайн-запису</div></a>
          ${isStandalone() ? '' : `<div class="list-row" id="m-app" title="Іконка NaNa на екрані телефона — відкривається одразу календар"><span style="width:22px;text-align:center">📲</span><div class="grow nm">Встановити на телефон</div>${IC.fwd}</div>`}
          <div class="list-row" id="m-th" title="Світла або темна тема"><span style="width:22px;text-align:center">${THEMES[themeNow()][0]}</span><div class="grow nm">Тема: ${THEMES[themeNow()][1].toLowerCase()}</div></div>
          <div class="list-row" id="m-out" title="Вийти з програми"><span style="width:22px">${IC.out}</span><div class="grow nm">Вийти</div></div>` });
-      $$('a.list-row', s.el).forEach((a) => a.addEventListener('click', () => s.close()));
+      $$('a.list-row', s.el).forEach((a) => a.addEventListener('click', () => s.close())); paintTasks();
       const ma = $('#m-app', s.el); if (ma) ma.onclick = () => { s.close(); installApp(true); };
       $('#m-out', s.el).onclick = () => { s.close(); logout(); };
       $('#m-th', s.el).onclick = () => { s.close(); themeSheet(); };
@@ -190,7 +192,7 @@ const Staff = (() => {
     }
     if (!S.me) { await sb.auth.signOut({ scope: 'local' }); return loginPage('Цей акаунт не має доступу до програми салону.'); }
     const [page, arg] = (sub || 'cal').split('/');
-    const pages = { cal: pCal, clients: pClients, sched: pSched, dash: Admin.dash, earn: Admin.earn, salary: Admin.salary, stock: Admin.stock, services: Admin.services, team: Admin.team, settings: Admin.settings };
+    const pages = { cal: pCal, clients: pClients, sched: pSched, dash: Admin.dash, earn: Admin.earn, salary: Admin.salary, stock: Admin.stock, tasks: Admin.tasks, services: Admin.services, team: Admin.team, settings: Admin.settings };
     const allowed = NAV().map((x) => x[0]);
     const p = allowed.includes(page) ? page : 'cal';
     if (p !== 'cal' && S.calFull) { S.calFull = false; document.body.classList.remove('cal-full'); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
@@ -201,8 +203,17 @@ const Staff = (() => {
 
   /* ================= сповіщення ================= */
   const ONLINE = 'Новий онлайн-запис';
+  // скільки моїх завдань на сьогодні й прострочених — цифра біля «Завдання» в меню (на телефоні — біля «Ще»)
+  const TB = '<em class="tk-b hide" data-tb title="Завдання на сьогодні й прострочені"></em>';
+  const paintTasks = () => $$('[data-tb]').forEach((b) => { b.textContent = S.taskN > 99 ? '99+' : S.taskN || ''; b.classList.toggle('hide', !S.taskN); });
+  async function taskBadge() {
+    if (!S.me || !tasksOn()) return;
+    const { count, error } = await sb.from('task_people').select('id, tasks!inner(day)', { count: 'exact', head: true }).eq('staff_id', S.me.id).is('done_at', null).lte('tasks.day', today());
+    if (!error) { S.taskN = count || 0; paintTasks(); }
+  }
   async function pollNotif() {
     if (!S.me) return;
+    taskBadge();
     const q = () => sb.from('notifications').select('id', { count: 'exact', head: true }).eq('staff_id', S.me.id).is('read_at', null);
     const [{ count }, { count: on }] = await Promise.all([q(), q().eq('title', ONLINE)]);
     const b = $('#st-bc'), o = $('#st-bo'); if (!b) return;
@@ -1730,5 +1741,5 @@ const Staff = (() => {
     }
   }
 
-  return { open, quick, pwLink, S, phMiss, phNeed, phKey, phSign, photoBox, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
+  return { open, quick, pwLink, S, taskBadge, phMiss, phNeed, phKey, phSign, photoBox, isBoss, isOwner, seesMoney, masters, byId, svcById, msOf, payPct, reload, newAppt, clientSheet, loginPage, dayData, hoursFor };
 })();

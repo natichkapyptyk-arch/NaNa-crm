@@ -144,10 +144,25 @@ async function onVisitConfirm(cq: any, chat: number, visitId: string) {
   return { ok: false };
 }
 
+// «✅ Виконано» під завданням (update-42): id — рядок task_people; база перевіряє, що кнопку натиснули з Telegram відповідальної
+async function onTaskDone(cq: any, chat: number, id: string) {
+  const { data, error } = await db.rpc('task_done_tg', { p_person: id, p_chat: chat });
+  const res: any = data ?? {};
+  if (error) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Не вдалося позначити. Спробуйте ще раз за хвилину', show_alert: true });
+  const keepUrl = (cq.message?.reply_markup?.inline_keyboard ?? []).flat().filter((b: any) => b.url).map((b: any) => [b]);
+  if (cq.message) await tg('editMessageReplyMarkup', { chat_id: chat, message_id: cq.message.message_id, reply_markup: { inline_keyboard: keepUrl } });
+  if (res.err) return tg('answerCallbackQuery', { callback_query_id: cq.id, text: 'Цього завдання вже немає', show_alert: true });
+  await tg('answerCallbackQuery', { callback_query_id: cq.id, text: res.already ? 'Уже позначено виконаним' : 'Дякую! 💛' });
+  if (res.already) return { ok: true };
+  return send(chat, `✅ ${esc(res.name)}, позначено виконаним:\n${esc(res.title)}`);
+}
+
 async function onCallback(cq: any) {
   const chat = (cq.message?.chat?.id ?? cq.from?.id) as number;
   const vc = String(cq.data ?? '').match(/^vc:([0-9a-f-]{36})$/)?.[1];
   if (vc) return onVisitConfirm(cq, chat, vc);
+  const tk = String(cq.data ?? '').match(/^tk:([0-9a-f-]{36})$/)?.[1];
+  if (tk) return onTaskDone(cq, chat, tk);
   const ID = '(?::([0-9a-f-]{36}))?';
   const mm = String(cq.data ?? '').match(new RegExp('^mo:(\\d{4}-\\d{2})' + ID + '$'));
   if (mm) return onMonthDone(cq, chat, mm[1], mm[2]);
@@ -278,6 +293,7 @@ const BACKUP_TABLES: [string, string][] = [
   ['master_services', 'Послуги майстрів'], ['staff', 'Персонал'], ['staff_pay', 'Відсотки'], ['work_hours', 'Графік'],
   ['day_overrides', 'Зміни графіка'], ['blocks', 'Блоки часу'], ['month_open', 'Відкриті місяці'], ['expenses', 'Витрати'],
   ['settings', 'Налаштування'], ['appt_log', 'Історія записів'], ['salary_payouts', 'Виплати зарплати'], ['tips', 'Чайові'],
+  ['tasks', 'Завдання'], ['task_people', 'Завдання — хто'],
 ];
 const SECRET_COLS = new Set(['tg_link']);   // посилання підключення Telegram у копію не кладемо
 async function backup(chats: number[]) {
@@ -571,9 +587,10 @@ Deno.serve(async (req) => {
         return json({ names: Object.keys(Deno.env.toObject()).filter((k) => /TG|TELEGRAM|BOT/i.test(k)), len: raw.length, trimmed: TOKEN.length,
           shape: /^\d{6,12}:[A-Za-z0-9_-]{30,}$/.test(TOKEN), spaces: /\s/.test(raw) });
       }
-      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання)
-        const kb = Array.isArray(body.buttons) ? body.buttons.map((r: any) => (Array.isArray(r) ? r : []).filter((x: any) => x?.text && /^https:\/\//.test(String(x.url ?? ''))).map((x: any) => ({ text: String(x.text).slice(0, 60), url: String(x.url) }))).filter((r: any[]) => r.length) : undefined;
-        return json(await send(Number(body.chat_id), String(body.text ?? ''), kb?.length ? kb : undefined));
+      case 'send': {   // довільне повідомлення; buttons — [[{text, url}]] (лише посилання); task — id з task_people: додає кнопку «Виконано»
+        const kb = Array.isArray(body.buttons) ? body.buttons.map((r: any) => (Array.isArray(r) ? r : []).filter((x: any) => x?.text && /^https:\/\//.test(String(x.url ?? ''))).map((x: any) => ({ text: String(x.text).slice(0, 60), url: String(x.url) }))).filter((r: any[]) => r.length) : [];
+        const rows: Btn[][] = isUuid(String(body.task ?? '')) ? [[{ text: '✅ Виконано', callback_data: 'tk:' + body.task }], ...kb] : kb;
+        return json(await send(Number(body.chat_id), String(body.text ?? ''), rows.length ? rows : undefined));
       }
       case 'weekly_summary': return json(await weeklySummary(String(body.from ?? ''), String(body.to ?? ''), (Array.isArray(body.chats) ? body.chats : []).map(Number).filter(Boolean)));
       case 'backup': return json(await backup((Array.isArray(body.chats) ? body.chats : []).map(Number).filter(Boolean)));
