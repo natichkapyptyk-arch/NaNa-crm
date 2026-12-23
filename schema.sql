@@ -582,6 +582,39 @@ exception when exclusion_violation then
   raise exception 'У майстра вже є запис на цей час';
 end $$;
 
+-- додати послугу до візиту, який уже почався, не змінюючи його часу (23.12.2026, update-50): коли фактично зробили більше, а далі вже інша клієнтка.
+-- Нова послуга стає в кінець найдовшої послуги цього майстра у візиті й бере частину її часу (не більше половини) — візит лишається «від–до»,
+-- накладань немає. Майстриня — у своїх записах, власниця й адмін — у будь-яких
+create or replace function visit_extra(p_visit uuid, p_staff uuid, p_service uuid, p_price numeric default null, p_note text default null)
+returns uuid language plpgsql volatile security definer set search_path = public as $$
+declare a appointments; v_dur int; v_price numeric; v_len int; v_from timestamptz; v_id uuid;
+begin
+  if not coalesce(is_staff(), false) then raise exception 'Немає доступу'; end if;
+  if p_visit is null or p_staff is null or p_service is null then raise exception 'Оберіть майстра й послугу'; end if;
+  if not (coalesce(is_boss(), false) or p_staff = me()) then raise exception 'Майстер може змінювати лише свої записи'; end if;
+  select coalesce(ms.dur, s.dur), coalesce(p_price, ms.price, s.price) into v_dur, v_price
+    from services s join master_services ms on ms.service_id = s.id and ms.staff_id = p_staff and ms.is_active where s.id = p_service;
+  if not found then raise exception 'Цей майстер не виконує обрану послугу'; end if;
+  if v_price < 0 then raise exception 'Перевірте ціну'; end if;
+  perform pg_advisory_xact_lock(hashtext(p_staff::text));
+  select * into a from appointments where visit_id = p_visit and staff_id = p_staff and status in ('booked', 'done')
+   order by ends_at - starts_at desc, starts_at desc limit 1 for update;
+  if not found then raise exception 'У цьому візиті немає послуг цього майстра'; end if;
+  if (select min(starts_at) from appointments where visit_id = p_visit and staff_id = p_staff and status in ('booked', 'done')) > now() then
+    raise exception 'Візит ще не почався — додайте послугу після попередньої'; end if;
+  v_len := extract(epoch from (a.ends_at - a.starts_at))::int / 60;
+  if v_len < 2 then raise exception 'Візит закороткий, щоб додати послугу всередину'; end if;
+  v_dur := least(v_dur, case when v_len >= 10 then v_len / 2 / 5 * 5 else v_len / 2 end);
+  v_from := a.ends_at - make_interval(mins => v_dur);
+  update appointments set ends_at = v_from, updated_at = now() where id = a.id;
+  insert into appointments (visit_id, client_id, staff_id, service_id, starts_at, ends_at, price, note, demo)
+    values (p_visit, a.client_id, p_staff, p_service, v_from, a.ends_at, v_price, nullif(trim(coalesce(p_note, '')), ''), a.demo)
+    returning id into v_id;
+  return v_id;
+end $$;
+revoke execute on function visit_extra(uuid, uuid, uuid, numeric, text) from public, anon;
+grant execute on function visit_extra(uuid, uuid, uuid, numeric, text) to authenticated;
+
 create or replace function nana_priv.payment_remove(p_appt uuid) returns void language plpgsql security definer set search_path = public as $$
 begin
   execute 'del' || 'ete from public.payments where appointment_id = $1' using p_appt;

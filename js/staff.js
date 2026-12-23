@@ -596,7 +596,7 @@ const Staff = (() => {
         ${a.visits?.comment ? `<dt>Коментар</dt><dd>${esc(a.visits.comment)}</dd>` : ''}</dl><div id="a-visit"></div><div id="a-ph"></div><div id="a-log"></div>
       ${mine && ['booked', 'done'].includes(a.status) ? `<div class="row wrap mt" style="gap:8px">
         ${a.status === 'booked' || isBoss() ? `<button class="btn sm" id="a-svc" title="Якщо фактично зробили іншу послугу — змінити її, ціну й тривалість">✎ Змінити послугу</button>` : ''}
-        <button class="btn sm" id="a-add" title="Додати до цього візиту ще одну послугу (одразу після цієї)">${IC.plus} Додати послугу</button>
+        <button class="btn sm" id="a-add" title="Додати до цього візиту ще одну послугу">${IC.plus} Додати послугу</button>
         ${a.status === 'booked' || isBoss() ? '<button class="btn sm hide" id="a-tip" title="Скільки клієнтка залишила майстрині — повністю йде в її зарплату"></button>' : ''}</div>` : ''}
       <div class="sect"><h3>${esc(c.name || '')} <a class="btn sm ghost" href="javascript:void 0" id="a-cl" title="Відкрити картку клієнта з історією візитів">картка ${IC.fwd.replace('width="20" height="20"', 'width="14" height="14"')}</a></h3>
         <div class="sm">${esc(fmtPhone(c.phone))} · зручно: <b>${esc(CONTACTS[c.contact]?.[0] || 'дзвінок')}</b>${c.instagram ? ' · ' + igLink(c.instagram, true) : ''}</div>${c.note ? `<div class="hint">📝 ${esc(c.note)}</div>` : ''}${contactLinks(c)}${a.status === 'booked' && Date.parse(a.starts_at) > nowMs() ? `<div class="row wrap mt" style="gap:8px">${c.tg_chat_id ? `<span class="pill done" title="Клієнт(ка) отримує нагадування й підтверджує візит у Telegram автоматично">🔔 бот підключено</span>` : S.settings.tg_bot ? `<button class="btn sm pri" id="a-bot" title="Надіслати клієнтці підтвердження запису з посиланням на бота — далі нагадування приходитимуть самі">${IC.tg} Надіслати посилання на бота</button>` : ''}<button class="btn sm" id="a-rem" title="Готовий текст нагадування для Viber, Telegram або SMS">${IC.bell} Нагадати про візит</button></div>` : ''}</div>
@@ -646,8 +646,8 @@ const Staff = (() => {
       $('#a-log', s.el).innerHTML = `<details class="a-log"${log.length <= 3 ? ' open' : ''}><summary>Історія змін <span class="pill g">${log.length}</span></summary>${log.map((x) =>
         `<div class="lg-ln"><span class="xs mut nw">${esc(relDay(dayOf(x.at)))}, ${fmtT(x.at)}</span><span class="sm"><b>${esc(x.who || 'система')}</b> — ${esc(x.what)}</span></div>`).join('')}</details>`; });
     const ab = $('#a-add', s.el); if (ab) ab.onclick = async () => {
-      const { data: vis } = await vq; const end = (vis || []).reduce((t, x) => Math.max(t, Date.parse(x.ends_at)), Date.parse(a.ends_at));
-      s.close(); newAppt({ client: { id: c.id, name: c.name, phone: c.phone }, mid: a.staff_id, day: dayOf(new Date(end).toISOString()), min: kParts(new Date(end).toISOString()).min, visit: a.visit_id }); };
+      const { data: vis } = await vq, inOk = await extraOk(); const end = (vis || []).reduce((t, x) => Math.max(t, Date.parse(x.ends_at)), Date.parse(a.ends_at));
+      s.close(); newAppt({ client: { id: c.id, name: c.name, phone: c.phone }, mid: a.staff_id, day: dayOf(new Date(end).toISOString()), min: kParts(new Date(end).toISOString()).min, visit: a.visit_id, vis: inOk && vis ? vis : [] }); };
     const rb = $('#a-rem', s.el); if (rb) rb.onclick = () => remindSheet(a.id, c);
     const bb = $('#a-bot', s.el); if (bb) bb.onclick = () => remindSheet(a.id, c, true);
     $$('[data-act]', s.el).forEach((b) => (b.onclick = async () => {
@@ -1000,15 +1000,32 @@ const Staff = (() => {
       S.svcEditOk = !(error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))); }
     return S.svcEditOk;
   }
+  // «Час візиту не змінювати» (update-50): коли візит уже почався, послугу міняють або додають у межах його часу — далі може бути інша клієнтка.
+  // Увімкнено одразу, якщо час візиту вже минув; поки він триває — за бажанням (довша послуга може справді зайняти більше часу)
+  async function extraOk() {   // додавання всередину працює, коли в базі є функція visit_extra
+    if (S.extraOk == null) { const { error } = await sb.rpc('visit_extra', { p_visit: null, p_staff: null, p_service: null });
+      S.extraOk = !(error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message || ''))); }
+    return S.extraOk;
+  }
+  const keepSpan = (l) => { if (!l.length) return null;   // { t: «14:00–16:00», on: чи ввімкнено одразу }; null — візит ще не почався
+    const b = Math.min(...l.map((x) => Date.parse(x.starts_at))), e = Math.max(...l.map((x) => Date.parse(x.ends_at)));
+    return b > nowMs() ? null : { t: `${fmtT(new Date(b).toISOString())}–${fmtT(new Date(e).toISOString())}`, on: e <= nowMs() }; };
+  const keepSw = (id, on) => `<label class="sw" title="Візит у календарі лишиться «від–до», як був — зручно, коли далі вже записана інша клієнтка"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i><span class="b">Час візиту не змінювати</span></label>`;
+  function keepAsk(msg, span) {   // час зайнятий: лишити час візиту / усе одно подовжити / нічого
+    return new Promise((res) => { let v = null;
+      const s = sheet({ title: esc(msg), body: `<p class="mut" style="margin:0">Подовжити візит не вийде без накладання або виходу за графік. Можна лишити його час <b>${span}</b> — послуга й ціна запишуться, а календар не зміниться.</p>`,
+        foot: '<button class="btn" data-c title="Нічого не змінювати">Скасувати</button><button class="btn" data-f title="Записати з новим часом — вийде, лише якщо в майстра немає іншого запису">Подовжити</button><button class="btn pri" data-k title="Візит лишиться в тому самому часі">Час не змінювати</button>', onClose: () => res(v) });
+      for (const [k, x] of [['c', null], ['f', 'force'], ['k', 'keep']]) $(`[data-${k}]`, s.el).onclick = () => { v = x; s.close(); }; });
+  }
   async function changeSvcSheet(a, done) {
     if (!(await svcEditOk())) return toast('Зміна послуги ще не увімкнена в базі — потрібне оновлення бази', 'bad', 5000);
     const own = msOf(a.staff_id);   // лише послуги, закріплені за цим майстром
     if (!own.length) return toast(`У ${byId(a.staff_id)?.first_name || 'майстра'} немає закріплених послуг — додайте їх у «Послуги»`, 'bad', 5000);
-    const st = { sid: a.service_id };
+    const st = { sid: a.service_id }, kp = keepSpan([a]), dur0 = Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / 6e4);
     const s = sheet({ title: 'Змінити послугу', body: `<div class="sm mut mb">${esc(a.clients?.name || '')} · ${esc(relDay(dayOf(a.starts_at)))}, ${fmtT(a.starts_at)} · ${esc(byId(a.staff_id)?.first_name || '')}</div>
       <label class="lb" for="cs-s">Послуга <span class="mut" style="font-weight:600">· лише послуги ${esc(byId(a.staff_id)?.first_name || 'майстра')}</span></label><select class="inp" id="cs-s">${own.map((x) => `<option value="${x.service_id}">${esc(x.svc.name)} — ${durTxt(x.dur)} · ${money(x.price)}</option>`).join('')}</select>
-      <div class="two"><div><label class="lb" for="cs-u">Тривалість, хв</label><input class="inp" id="cs-u" type="number" min="5" step="5"></div><div><label class="lb" for="cs-p">Ціна, ₴</label><input class="inp" id="cs-p" type="number" min="0" step="10"></div></div>
-      <div class="hint">Початок лишається ${fmtT(a.starts_at)}, кінець зміниться за новою тривалістю.${a.status === 'done' ? ' Візит уже оплачено — суму оплати змініть окремо кнопкою «Змінити оплату».' : ''}</div>`,
+      <div class="two"><div id="cs-ub"><label class="lb" for="cs-u">Тривалість, хв</label><input class="inp" id="cs-u" type="number" min="5" step="5"></div><div><label class="lb" for="cs-p">Ціна, ₴</label><input class="inp" id="cs-p" type="number" min="0" step="10"></div></div>
+      ${kp ? `<div class="mt">${keepSw('cs-k', kp.on)}</div>` : ''}<div class="hint"><span id="cs-h"></span>${a.status === 'done' ? ' Візит уже оплачено — суму оплати змініть окремо кнопкою «Змінити оплату».' : ''}</div>`,
       foot: `<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri" id="cs-ok" title="Зберегти іншу послугу">Зберегти</button>` });
     const sel = $('#cs-s', s.el), u = $('#cs-u', s.el), pr = $('#cs-p', s.el); niceSelect(sel);
     const fill = (keep) => { const o = S.ms.find((x) => x.staff_id === a.staff_id && x.service_id === sel.value && x.is_active), sv = svcById(sel.value);
@@ -1016,17 +1033,27 @@ const Staff = (() => {
       else { u.value = o?.dur || sv?.dur || ''; pr.value = +(o?.price ?? sv?.price ?? 0); } };
     if ([...sel.options].some((o) => o.value === a.service_id)) { sel.value = a.service_id; fill(true); } else fill(false);
     sel.onchange = () => fill(false);
+    const kb = $('#cs-k', s.el), draw = () => { const k = !!kb?.checked; $('#cs-ub', s.el).classList.toggle('hide', k);
+      $('#cs-h', s.el).innerHTML = k ? `Час лишається <b>${kp.t}</b>, зміняться лише послуга й ціна.` : `Початок лишається ${fmtT(a.starts_at)}, кінець зміниться за новою тривалістю.`; };
+    if (kb) kb.onchange = draw; draw();
     $('[data-x2]', s.el).onclick = s.close;
     $('#cs-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
-      const dur = +u.value, price = +pr.value;
-      if (!sel.value) return toast('Оберіть послугу', 'bad'); if (!(dur >= 5) || !(price >= 0)) return toast('Перевірте тривалість і ціну', 'bad');
-      const r = await withForce((force) => sb.rpc('appt_service', { p_appt: a.id, p_service: sel.value, p_dur: dur, p_price: price, p_force: force }));
+      const keep = !!kb?.checked, dur = keep ? dur0 : +u.value, price = +pr.value;
+      if (!sel.value) return toast('Оберіть послугу', 'bad'); if (!(dur >= 5 || keep) || !(price >= 0)) return toast('Перевірте тривалість і ціну', 'bad');
+      const call = (d, force) => sb.rpc('appt_service', { p_appt: a.id, p_service: sel.value, p_dur: Math.max(5, d), p_price: price, p_force: force });
+      const r = keep ? await call(dur0, true) : await withForce((force) => call(dur, force), kp && { t: kp.t, run: () => call(dur0, true) });   // той самий час — перевіряти нічого
       if (r.cancelled) return; if (r.error) return toast(errMsg(r.error), 'bad', 5000);
-      s.close(); toast('Послугу змінено'); done();
+      s.close(); toast(keep || r.kept ? 'Послугу змінено, час візиту той самий' : 'Послугу змінено'); done();
     });
   }
-  async function withForce(fn) {   // якщо час поза графіком/зайнятий — запитати «все одно?»
+  async function withForce(fn, keep) {   // якщо час поза графіком/зайнятий — запитати «все одно?»; keep: { t, run } — або лишити час візиту
     let { data, error } = await fn(false);
+    if (error && /^CHECK:/.test(error.message) && keep) {
+      const c = await keepAsk(error.message.slice(6), keep.t);
+      if (!c) return { cancelled: true };
+      ({ data, error } = await (c === 'keep' ? keep.run() : fn(true)));
+      return { data, error, kept: c === 'keep' };
+    }
     if (error && /^CHECK:/.test(error.message)) {
       if (!(await confirmBox(error.message.slice(6), { ok: 'Все одно записати', sub: 'Час поза графіком майстра або занадто близько до іншого запису.' }))) return { cancelled: true };
       ({ data, error } = await fn(true));
@@ -1056,7 +1083,7 @@ const Staff = (() => {
   }
 
   /* ================= новий запис ================= */
-  function newAppt({ mid = null, day = today(), min = null, client = null, visit = null } = {}) {
+  function newAppt({ mid = null, day = today(), min = null, client = null, visit = null, vis = [] } = {}) {
     const ms = masters();
     if (!mid) mid = ms.length === 1 ? ms[0].id : null;
     const st = { mid, day, min, client, sid: null, dur: null, price: null, contact: 'call' };
@@ -1065,7 +1092,7 @@ const Staff = (() => {
       <label class="lb" for="na-m">Майстер <span class="req">*</span></label>
       <select class="inp" id="na-m" title="До якого майстра записати клієнта (можна до будь-кого)"><option value="">— оберіть майстра —</option>${ms.map((m) => `<option value="${m.id}" ${m.id === mid ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('')}</select>
       <label class="lb" for="na-s">Послуга <span class="req">*</span></label><select class="inp" id="na-s"></select>
-      <div class="two"><div><label class="lb" for="na-u">Тривалість, хв</label><input class="inp" id="na-u" type="number" min="5" step="5"></div><div><label class="lb" for="na-p">Ціна, ₴</label><input class="inp" id="na-p" type="number" min="0" step="10"></div></div>
+      <div class="two"><div id="na-ub"><label class="lb" for="na-u">Тривалість, хв</label><input class="inp" id="na-u" type="number" min="5" step="5"></div><div><label class="lb" for="na-p">Ціна, ₴</label><input class="inp" id="na-p" type="number" min="0" step="10"></div></div>
       <label class="lb ${visit ? 'hide' : ''}" for="na-d">Дата <span class="req">*</span></label><input class="inp ${visit ? 'hide' : ''}" id="na-d" type="date" value="${day}">
       <label class="lb">Час <span class="req">*</span></label><div id="na-t"><div class="hint">Спершу оберіть майстра й послугу</div></div>
       ${visit ? '' : `<div id="na-x"></div>
@@ -1122,8 +1149,15 @@ const Staff = (() => {
       $('#na-u', el).value = st.dur || ''; $('#na-p', el).value = st.price != null ? +st.price : '';
       drawTime();
     };
+    // чи можна додати в межах часу візиту: він почався, і в обраного майстра в ньому вже є послуга (своя — для майстрині)
+    const keepOf = () => (visit && st.mid && (isBoss() || st.mid === S.me.id) ? keepSpan(vis.filter((x) => x.staff_id === st.mid && ['booked', 'done'].includes(x.status))) : null);
+    const keepOn = () => { const k = keepOf(); return !!k && (st.keep ?? k.on); };
     const drawTime = () => {
-      if (visit) { $('#na-t', el).innerHTML = `<div class="hint" style="margin:0">Одразу після попередньої послуги, без перерви: <b>${toHM(st.min)}${st.dur ? '–' + toHM(st.min + st.dur) : ''}</b></div>`; return; }
+      if (visit) { const k = keepOf(), on = keepOn();
+        $('#na-ub', el).classList.toggle('hide', on);
+        $('#na-t', el).innerHTML = `${k ? `<div style="margin-bottom:6px">${keepSw('na-k', on)}</div>` : ''}<div class="hint" style="margin:0">${on ? `Візит лишається <b>${k.t}</b>, нова послуга запишеться в межах цього часу.`
+          : `Одразу після попередньої послуги, без перерви: <b>${toHM(st.min)}${st.dur ? '–' + toHM(st.min + st.dur) : ''}</b>`}</div>`;
+        const kb = $('#na-k', el); if (kb) kb.onchange = () => { st.keep = kb.checked; drawTime(); }; return; }
       if (!st.mid || !st.dur) { $('#na-t', el).innerHTML = '<div class="hint">Спершу оберіть майстра й послугу</div>'; return; }
       timePicker($('#na-t', el), { mid: st.mid, dur: st.dur, day: st.day, min: st.min, onPick: (m) => { st.min = m; chainFrom(0); } }); };
     msel.onchange = () => { st.mid = msel.value || null; fillSvc(); };
@@ -1214,11 +1248,13 @@ const Staff = (() => {
         if (A.mid === B.mid && A.min < B.min + B.dur && B.min < A.min + A.dur) return toast(`У ${byId(A.mid)?.first_name || 'майстрині'} послуги ${a + 1} і ${b + 1} накладаються за часом`, 'bad', 5000);
       }
       // перша послуга створює візит (і клієнта, якщо новий), решта — додаються в той самий візит
-      let first = null, saved = 0, fail = null;
+      let first = null, saved = 0, fail = null, kept = false;
       for (const [j, x] of items.entries()) {
-        const r = await withForce((force) => sb.rpc('staff_book', { p_client: j ? first.client_id : cl?.id || null, p_name: j ? null : name, p_phone: j ? null : phone, p_contact: st.contact,
+        const k = j ? null : keepOf(), inside = () => sb.rpc('visit_extra', { p_visit: visit, p_staff: x.mid, p_service: x.sid, p_price: x.price, p_note: $('#na-n', el).value });
+        const r = k && keepOn() ? { ...(await inside()), kept: true } : await withForce((force) => sb.rpc('staff_book', { p_client: j ? first.client_id : cl?.id || null, p_name: j ? null : name, p_phone: j ? null : phone, p_contact: st.contact,
           p_staff: x.mid, p_service: x.sid, p_start: kDate(st.day, x.min).toISOString(), p_dur: x.dur, p_price: x.price,
-          p_note: j ? null : $('#na-n', el).value, p_force: force, p_visit: j ? first.visit_id : visit }));
+          p_note: j ? null : $('#na-n', el).value, p_force: force, p_visit: j ? first.visit_id : visit }), k && { t: k.t, run: inside });
+        if (r.kept) kept = true;
         if (!j) {
           if (r.cancelled) return; if (r.error) return toast(errMsg(r.error), 'bad', 5000);
           const { data: a0 } = await sb.from('appointments').select('id, visit_id, client_id').eq('id', r.data).maybeSingle();
@@ -1229,7 +1265,7 @@ const Staff = (() => {
       }
       s.close(); S.clientsCache = null;
       if (fail) toast(`Записано ${saved} з ${items.length}. ${svcById(items[fail.j].sid)?.name || 'Послуга ' + (fail.j + 1)}: ${fail.msg}. Додайте її через «Додати послугу» в картці запису.`, 'bad', 9000);
-      else toast(visit ? 'Послугу додано до візиту' : items.length > 1 ? `Записано ${items.length} ${plural(items.length, 'послугу', 'послуги', 'послуг')}` : 'Запис створено');
+      else toast(visit ? (kept ? 'Послугу додано, час візиту той самий' : 'Послугу додано до візиту') : items.length > 1 ? `Записано ${items.length} ${plural(items.length, 'послугу', 'послуги', 'послуг')}` : 'Запис створено');
       const r = { data: first?.id };
       if (location.hash.startsWith('#/staff/cal')) go('#/staff/cal/' + st.day); else go('#/staff/cal/' + st.day);
       if (!visit && r.data && S.settings.tg_bot) {
