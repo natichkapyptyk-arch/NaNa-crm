@@ -254,7 +254,6 @@ const Admin = (() => {
     // категорії (з оплат): скільки й на яку суму
     const ct = {}; pays.forEach((p) => { const c = Staff.svcById(one(p.appointments)?.service_id)?.category || 'Інше'; ct[c] = ct[c] || { n: 0, r: 0 }; ct[c].n++; ct[c].r += +p.amount; });
     const ctList = Object.entries(ct).sort((a, b) => b[1].r - a[1].r); const ctMax = Math.max(1, ...ctList.map((x) => x[1].r));
-    const ctColors = ['#E4EA20', '#8E930C', '#4FB07A', '#5B8DD6', '#C9CE5E', '#E06A5A', '#A98BD4', '#E6A94F'];   // без темно-сірого — у темній темі зливався
     // дні тижня
     const wd = [0, 0, 0, 0, 0, 0, 0, 0]; live.forEach((a) => wd[isoDow(dayOf(a.starts_at))]++); const wdMax = Math.max(1, ...wd);
     // години
@@ -302,6 +301,7 @@ const Admin = (() => {
           <div class="tr"><i style="width:${pct(x.sum, rev)}%;background:${x.c}"></i></div>${tipW[x.m] ? `<div class="xs mut" style="margin-top:4px">+ чайові ${money(tipW[x.m])} = отримано <b>${money(x.sum + tipW[x.m])}</b></div>` : ''}</div>`).join('') || '<div class="empty">Оплат за період немає</div>'}
           ${Object.entries(tipW).filter(([m]) => !byMethod.some((x) => x.m === m)).sort((q, w) => !q[0] - !w[0]).map(([m, v]) => `<div class="row sp sm" style="padding:4px 0"><span>${m ? esc(m) + ' <span class="mut">· лише чайові</span>' : 'Чайові <span class="mut">· спосіб не вказано</span>'}</span><b>${money(v)}</b></div>`).join('')}
           ${exp.length || true ? `<div class="sect"><h3>Витрати: ${money(expSum)} <button class="btn sm" id="d-exp" title="Додати витрату (оренда, матеріали…)" style="margin-left:auto">${IC.plus} Витрата</button></h3>
+            ${expBars(exp)}${exp.length ? '<div class="sm mut b" style="margin:14px 0 2px">Останні витрати</div>' : ''}
             ${exp.slice(0, 6).map((x) => `<div class="row sp sm" style="padding:4px 0"><span>${esc(fmtDay(x.day, { day: 'numeric', month: 'short' }))} · ${esc(x.category)}${x.note ? ' · <span class="mut">' + esc(x.note) + '</span>' : ''}</span><b>${money(x.amount)}</b></div>`).join('') || '<div class="mut sm">Витрат не внесено</div>'}</div>` : ''}</div>
         <div class="card" data-gr="fin"><h3>Виторг за категоріями</h3>${ctList.map(([c, x], i) => `<div class="hbar click" data-ctg="${esc(c)}" title="Показати завершені візити: ${esc(c)}"><div class="t"><span class="ell">${esc(c)} <span class="mut">· ${x.n} ${plural(x.n, 'оплата', 'оплати', 'оплат')}</span></span><span class="nw">${money(x.r)} · ${pct(x.r, rev)}%</span></div><div class="tr"><i style="width:${(x.r / ctMax) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('') || '<div class="empty">Оплат за період немає</div>'}</div>
         <div class="card full" data-gr="cl"><h3>Популярні послуги</h3>${svTop.map(([id, x]) => `<div class="hbar"><div class="t"><span class="ell">${esc(Staff.svcById(id)?.name || '—')}</span><span class="nw">${x.n} × · ${money(x.r)}</span></div><div class="tr"><i class="y" style="width:${(x.r / svMax) * 100}%"></i></div></div>`).join('') || '<div class="empty">Немає даних</div>'}</div>
@@ -366,6 +366,8 @@ const Admin = (() => {
     const perLabel = (P) => (P.mode === 'day' ? fmtDay(P.from, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })
       : P.mode === 'month' ? `${MONTHS[+P.from.slice(5, 7) - 1]} ${P.from.slice(0, 4)}`
       : `${fmtDay(P.from, { day: 'numeric', month: 'short' })} — ${fmtDay(P.to, { day: 'numeric', month: 'short', year: 'numeric' })}`);
+    const expPer = { from: st.from, to: st.to, label: perLabel({ ...st, mode: st.mode === 'month' ? 'month' : 'range' }) };
+    $$('[data-xc]', body).forEach((el) => (el.onclick = () => expCatSheet(el.dataset.xc, expPer, () => dash(main))));
     function perSheet({ load, after = () => {}, foot = '', all = false }) {   // all — додати «Увесь час»
       let P = st.mode === 'month' ? { mode: 'month', from: st.from, to: st.to } : { mode: 'range', from: st.from, to: st.to }, seq = 0;
       const s = sheet({ title: '…', wide: true, body: `<div id="ps-p"></div><div id="ps-b"></div>`, foot });
@@ -426,7 +428,7 @@ const Admin = (() => {
                 <div class="xs mut ell">${esc(fmtPhone(c.phone || ''))} · раніше ${dt(x.prev)} → знову ${dt(x.cur)}</div></div>
                 <div class="r sm"><div class="b">${gapTxt(x.gap)}</div><div class="xs mut">${c.visits || 0} ${plural(c.visits || 0, 'візит', 'візити', 'візитів')}</div></div></div>`; }).join('') || `<div class="empty">${kind === 'rep' ? 'Повторних' : 'Повернутих'} клієнтів за цей період немає</div>`) }; } });
     const K = {
-      exp: () => expenseSheet(() => dash(main), { from: st.from, to: st.to, label: perLabel({ ...st, mode: st.mode === 'month' ? 'month' : 'range' }) }),
+      exp: () => expenseSheet(() => dash(main), expPer),
       rev: () => jump('d-txcard'), avg: () => jump('d-masters'), load: () => jump('d-masters'), comm: () => jump('d-masters'),
       done: () => catSheet(doneTitle, ['done']),
       cancel: () => catSheet((l) => `Скасовано / не прийшли: ${l.filter((a) => a.status === 'cancel').length} / ${l.filter((a) => a.status === 'noshow').length}`, ['cancel', 'noshow']),
@@ -515,27 +517,70 @@ const Admin = (() => {
       $('#k-nudge-d', body).textContent = r.sent ? `записались після повідомлення · ${pct(r.booked, r.sent)}%` : 'повідомлень за період не було'; });
     $$('[data-k]', body).forEach((el) => { el.onclick = (e) => { const sp = e.target.closest('[data-src]'); if (sp && el.dataset.k === 'recs') return recSheet(sp.dataset.src); K[el.dataset.k](); }; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); K[el.dataset.k](); } }; });
   }
+  /* категорії витрат: список для вибору — тут. Своя назва, яку вже вносили, теж зʼявляється у списку (expUsed).
+     Рахуємо за назвою без різниці між великими й малими літерами: «оренда» і «Оренда» — одна категорія */
+  const EXP_CATS = ['Оренда', 'Матеріали', 'Комунальні', 'Реклама', 'Обладнання', 'Інше'];
+  const ctColors = ['#E4EA20', '#8E930C', '#4FB07A', '#5B8DD6', '#C9CE5E', '#E06A5A', '#A98BD4', '#E6A94F'];   // без темно-сірого — у темній темі зливався
+  let expUsed = [];
+  const expKey = (c) => String(c || '').trim().toLowerCase();
+  const expAll = () => [...EXP_CATS, ...expUsed];
+  const expName = (c) => expAll().find((x) => expKey(x) === expKey(c)) || String(c || '').trim();
+  function expKnow(l) {   // нові назви → у список; true — список змінився
+    const n = expUsed.length;
+    l.forEach((c) => { if (expKey(c) && !expAll().some((x) => expKey(x) === expKey(c))) expUsed.push(String(c).trim()); });
+    if (expUsed.length > n) expUsed.sort((a, b) => a.localeCompare(b, 'uk'));
+    return expUsed.length > n;
+  }
+  const expOpts = (v) => `<option value="">Оберіть категорію</option>${expAll().map((c) => `<option value="${esc(c)}"${c === v ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="+"${v === '+' ? ' selected' : ''}>Своя назва…</option>`;
+  // смужки «скільки на яку категорію», найбільша — вгорі; натиск відкриває витрати цієї категорії
+  function expBars(l) {
+    const by = {}, all = l.reduce((t, r) => t + +r.amount, 0);
+    l.forEach((r) => { const x = (by[expKey(r.category)] ||= { c: expName(r.category), n: 0, sum: 0 }); x.n++; x.sum += +r.amount; });
+    const a = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = Math.max(1, ...a.map(([, x]) => x.sum));
+    return a.map(([k, x], i) => `<div class="hbar click" data-xc="${esc(k)}" title="Показати витрати: ${esc(x.c)}"><div class="t"><span class="ell">${esc(x.c)} <span class="mut">· ${x.n} ${plural(x.n, 'витрата', 'витрати', 'витрат')}</span></span><span class="nw">${money(x.sum)} · ${x.sum && x.sum / all < .005 ? '&lt;1' : Math.round((x.sum / (all || 1)) * 100)}%</span></div><div class="tr"><i style="width:${(x.sum / max) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('');
+  }
+  const expLoad = (per) => qAll(() => sb.from('expenses').select('*').gte('day', per.from).lte('day', per.to).order('day', { ascending: false }));
+  const expRow = (r, cat = true) => { const d = esc(fmtDay(r.day, { day: 'numeric', month: 'short' })), n = r.note ? esc(r.note) : '';
+    return `<div class="m-row click" data-ex="${r.id}" title="Змінити або видалити витрату"><div class="grow"><div class="b sm ell">${cat ? esc(expName(r.category)) : d}</div><div class="xs mut ell">${cat ? d + (n ? ' · ' + n : '') : n || 'без коментаря'}</div></div><div class="r b">${money(r.amount)} <span class="mut" style="font-weight:500">✎</span></div></div>`; };
+  // витрати однієї категорії за період (натиск на смужку)
+  function expCatSheet(key, per, done) {
+    const s = sheet({ title: esc(expName(key)), body: '<div class="spin"></div>', foot: '<button class="btn" data-x2 title="Закрити вікно">Закрити</button>' }), el = $('.sh-b', s.el);
+    $('[data-x2]', s.el).onclick = s.close;
+    const load = async () => { try {
+      const l = (await expLoad(per)).filter((r) => expKey(r.category) === key);
+      if (l.length) $('.sh-h h2', s.el).textContent = expName(l[0].category);
+      el.innerHTML = `<h3 style="margin-top:0">Разом (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.map((r) => expRow(r, false)).join('') + (l.length ? '<div class="hint">Натисніть на витрату, щоб виправити або видалити її.</div>' : '<div class="mut sm">За цей період витрат у цій категорії немає</div>'));
+      $$('[data-ex]', el).forEach((n) => (n.onclick = () => expenseSheet(() => { load(); done(); }, per, l.find((r) => r.id === n.dataset.ex))));
+    } catch (e) { el.innerHTML = `<div class="mut sm">Список не завантажився: ${esc(errMsg(e))}</div>`; } };
+    load();
+  }
   // per = { from, to, label } — вікно з плитки «Витрати»: форма + список витрат періоду, після збереження лишається відкритим (можна внести кілька підряд)
   // x — наявна витрата (натиск у списку): те саме вікно, але «Змінити витрату» з кнопкою «Видалити»
   function expenseSheet(done, per = null, x = null) {
     const k = x ? 'ex' : 'e', f = (i) => $(`#${k}-${i}`, s.el), lst = per && !x;
+    if (x) expKnow([x.category]);
     const s = sheet({ title: x ? 'Змінити витрату' : lst ? 'Витрати' : 'Нова витрата', body: `<div class="two"><div><label class="lb" for="${k}-d">Дата</label><input class="inp" type="date" id="${k}-d" value="${x ? x.day : today()}"></div>
       <div><label class="lb" for="${k}-a">Сума, ₴</label><input class="inp" type="number" id="${k}-a" min="0" step="1" value="${x ? +x.amount : ''}" autofocus></div></div>
-      <label class="lb" for="${k}-c">Категорія</label><input class="inp" id="${k}-c" list="${k}-cl" value="${x ? esc(x.category) : ''}" placeholder="Оренда, матеріали…"><datalist id="${k}-cl">${['Оренда', 'Матеріали', 'Комунальні', 'Реклама', 'Обладнання', 'Інше'].map((v) => `<option value="${v}">`).join('')}</datalist>
+      <label class="lb" for="${k}-c">Категорія</label><select class="inp" id="${k}-c" title="Оберіть зі списку або впишіть свою назву">${expOpts(x ? expName(x.category) : '')}</select><input class="inp hide" id="${k}-cx" maxlength="40" placeholder="Назва категорії" aria-label="Назва категорії" style="margin-top:8px">
       <label class="lb" for="${k}-n">Коментар</label><input class="inp" id="${k}-n" value="${x ? esc(x.note || '') : ''}">${lst ? '<div class="sect" id="e-l"><div class="spin"></div></div>' : ''}`,
       foot: `${x ? `<button class="btn red" id="ex-del" title="Видалити цю витрату">Видалити</button>` : ''}<button class="btn" data-x2 title="${lst ? 'Закрити вікно' : 'Закрити без збереження'}">${lst ? 'Закрити' : 'Скасувати'}</button><button class="btn pri" id="${k}-ok" title="Зберегти витрату">${lst ? 'Зберегти витрату' : 'Зберегти'}</button>` });
     $('[data-x2]', s.el).onclick = lst ? s.tryClose : s.close;
+    const own = () => { const on = f('c').value === '+'; f('cx').classList.toggle('hide', !on); if (!on) f('cx').value = ''; return on; };   // «Своя назва…» → поле для назви
+    f('c').onchange = () => { if (own()) f('cx').focus(); };
+    qAll(() => sb.from('expenses').select('category').order('id')).then((l) => { if (expKnow(l.map((r) => r.category))) f('c').innerHTML = expOpts(f('c').value); }).catch(() => {});   // не завантажилось — лишається основний список
     const list = async () => { const el = $('#e-l', s.el); if (!el) return;
-      try { const l = await qAll(() => sb.from('expenses').select('*').gte('day', per.from).lte('day', per.to).order('day', { ascending: false }));
-        el.innerHTML = `<h3>Внесено (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.map((r) => `<div class="m-row click" data-ex="${r.id}" title="Змінити або видалити витрату"><div class="grow"><div class="b sm ell">${esc(r.category)}</div><div class="xs mut ell">${esc(fmtDay(r.day, { day: 'numeric', month: 'short' }))}${r.note ? ' · ' + esc(r.note) : ''}</div></div><div class="r b">${money(r.amount)} <span class="mut" style="font-weight:500">✎</span></div></div>`).join('') + (l.length ? '<div class="hint">Натисніть на витрату, щоб виправити або видалити її.</div>' : '<div class="mut sm">За цей період витрат не внесено</div>'));
+      try { const l = await expLoad(per);
+        el.innerHTML = `<h3>Внесено (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.length ? `${expBars(l)}<div class="sm mut b" style="margin:16px 0 2px">Усі витрати</div>` : '') + (l.map((r) => expRow(r)).join('') + (l.length ? '<div class="hint">Натисніть на категорію, щоб побачити лише її витрати, або на витрату, щоб виправити чи видалити її.</div>' : '<div class="mut sm">За цей період витрат не внесено</div>'));
+        $$('[data-xc]', el).forEach((n) => (n.onclick = () => expCatSheet(n.dataset.xc, per, () => { list(); done(); })));
         $$('[data-ex]', el).forEach((n) => (n.onclick = () => expenseSheet(() => { list(); done(); }, per, l.find((r) => r.id === n.dataset.ex))));
       } catch (e) { el.innerHTML = `<div class="mut sm">Список не завантажився: ${esc(errMsg(e))}</div>`; } };
     if (lst) list();
     const gone = () => { s.close(); toast('Цієї витрати вже немає — її видалили раніше', 'bad', 5000); done(); };
     const dirty = watchDirty(s.el, f('ok'), { sheet: s });
     f('ok').onclick = async (e) => { const ok = await busy(e.currentTarget, async () => {
-      const amount = +f('a').value, category = f('c').value.trim();
-      if (!(amount > 0) || !category) return toast('Вкажіть суму і категорію', 'bad');
+      const amount = +f('a').value, mine = f('c').value === '+', category = mine ? expName(f('cx').value) : f('c').value;
+      if (!(amount > 0)) return toast('Вкажіть суму', 'bad');
+      if (!category) return toast(mine ? 'Впишіть назву категорії' : 'Оберіть категорію', 'bad');
       const row = { day: f('d').value || (x ? x.day : today()), amount, category, note: f('n').value.trim() || null };
       const far = per && (row.day < per.from || row.day > per.to) ? `. Її дата поза періодом «${per.label}», тому в списку її немає` : '';
       if (x) {
@@ -546,8 +591,9 @@ const Admin = (() => {
       }
       const { error } = await sb.from('expenses').insert({ id: crypto.randomUUID(), ...row });
       if (error) return toast(errMsg(error), 'bad');
+      expKnow([category]);
       if (!per) { s.close(); toast('Витрату додано'); done(); return; }
-      ['a', 'c', 'n'].forEach((i) => (f(i).value = ''));
+      ['a', 'n'].forEach((i) => (f(i).value = '')); f('c').innerHTML = expOpts(''); own();
       toast(`Витрату додано · ${money(amount)}` + far, 'ok', far ? 6000 : undefined); list(); done(); return true;
     }); if (ok) dirty.reset(); };
     if (x) $('#ex-del', s.el).onclick = (e) => busy(e.currentTarget, async () => {
