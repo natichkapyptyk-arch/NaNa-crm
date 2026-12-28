@@ -481,23 +481,40 @@ end $$;
 
 create or replace function client_move(p_token uuid, p_appt uuid, p_start timestamptz) returns void
 language plpgsql volatile security definer set search_path = public as $$
-declare a appointments; h int; v_end timestamptz; v_err text;
+declare a appointments; x record; h int; v_end timestamptz; v_err text; v_ids uuid[]; n int; v_add boolean; v_cat text;
 begin
   select cancel_hours into h from settings where id = 1;
-  select x.* into a from appointments x join visits v on v.id = x.visit_id where v.token = p_token and x.id = p_appt and x.status = 'booked';
+  select y.* into a from appointments y join visits v on v.id = y.visit_id where v.token = p_token and y.id = p_appt and y.status = 'booked';
   if a.id is null then raise exception 'Запис не знайдено'; end if;
   if a.starts_at < now() + make_interval(hours => h) then
     raise exception 'Онлайн перенести можна не пізніше ніж за % год до початку. Зателефонуйте в салон, будь ласка.', h;
   end if;
   perform pg_advisory_xact_lock(hashtext(a.staff_id::text));
-  v_end := p_start + (a.ends_at - a.starts_at);
-  v_err := slot_check(a.staff_id, p_start, v_end, a.id, true, a.visit_id);
-  if v_err is not null then raise exception '%', v_err; end if;
-  if exists (select 1 from appointments x where x.visit_id = a.visit_id and x.id <> a.id and x.status = 'booked'
-              and x.starts_at < v_end and x.ends_at > p_start) then
+  -- «додатково», що йде одразу після основної (той самий майстер і розділ), переноситься разом з нею (update-53)
+  v_ids := array[a.id]; v_end := a.ends_at;
+  select s.is_addon, s.category into v_add, v_cat from services s where s.id = a.service_id;
+  if not v_add then
+    for x in select y.id, y.starts_at, y.ends_at from appointments y join services s on s.id = y.service_id
+        where y.visit_id = a.visit_id and y.staff_id = a.staff_id and y.status = 'booked' and s.is_addon and s.category = v_cat and y.starts_at >= a.ends_at
+        order by y.starts_at loop
+      exit when x.starts_at <> v_end;
+      v_ids := v_ids || x.id; v_end := x.ends_at;
+    end loop;
+  end if;
+  v_end := p_start + (v_end - a.starts_at); n := cardinality(v_ids);
+  if exists (select 1 from appointments y where y.visit_id = a.visit_id and y.id <> all(v_ids) and y.status = 'booked'
+              and y.starts_at < v_end and y.ends_at > p_start) then
     raise exception 'Цей час накладається на іншу вашу послугу';
   end if;
-  update appointments set starts_at = p_start, ends_at = v_end, reminded = '{}', updated_at = now() where id = a.id;
+  -- пізніше — рухаємо з останньої, раніше — з першої, щоб послуги не зачіпали одна одну; перевірка часу — після (помилка все повертає)
+  for i in 1 .. n loop
+    update appointments set starts_at = p_start + (starts_at - a.starts_at), ends_at = p_start + (ends_at - a.starts_at), reminded = '{}', updated_at = now()
+     where id = v_ids[case when p_start > a.starts_at then n + 1 - i else i end];
+  end loop;
+  for x in select y.id, y.starts_at, y.ends_at from appointments y where y.id = any(v_ids) order by y.starts_at loop
+    v_err := slot_check(a.staff_id, x.starts_at, x.ends_at, x.id, x.id = a.id, a.visit_id);
+    if v_err is not null then raise exception '%', v_err; end if;
+  end loop;
 exception when exclusion_violation then
   raise exception 'Цей час щойно зайняли. Оберіть інший, будь ласка.';
 end $$;

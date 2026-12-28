@@ -496,10 +496,16 @@ const Client = (() => {
     const can = (x) => x.status === 'booked' && Date.parse(x.starts_at) - nowMs() >= lim;
     const live = v.items.filter((x) => x.status === 'booked' && Date.parse(x.starts_at) > nowMs());
     const tg = C.settings.tg_bot; const ph = String(C.settings.phone || '').replace(/[^\d+]/g, '');
+    // «додатково» одразу після основної (той самий майстер і розділ) — переноситься разом з нею; так само рахує client_move
+    const catOf = (x) => C.svc.get(x.service_id)?.category, at = (d) => Date.parse(d);
+    const extras = (x) => { const out = []; if (isAddon(x.service_id)) return out; let e = at(x.ends_at);
+      for (const y of live.filter((z) => isAddon(z.service_id) && z.staff_id === x.staff_id && catOf(z) === catOf(x) && at(z.starts_at) >= e).sort((p, q) => at(p.starts_at) - at(q.starts_at))) { if (at(y.starts_at) !== e) break; out.push(y); e = at(y.ends_at); }
+      return out; };
+    const tied = new Set(live.flatMap(extras).map((x) => x.id));
     const rows = v.items.map((x) => `<div class="cart-item">${avatar({ first_name: x.master, photo_url: x.photo_url }, 's')}<div class="grow">
       <div class="b">${esc(x.service)} <span class="pill ${x.status}">${STATUS[x.status]}</span></div>
       <div class="sm mut">${esc(fmtDay(dayOf(x.starts_at), { weekday: 'long', day: 'numeric', month: 'long' }))}, ${fmtT(x.starts_at)}–${fmtT(x.ends_at)} · ${esc(x.master)}</div>
-      ${x.status === 'booked' && Date.parse(x.starts_at) > nowMs() ? (can(x) ? `<div class="row" style="gap:6px;margin-top:7px"><button class="btn sm" data-mv="${x.id}" title="Обрати інший день або час">Перенести</button><button class="btn sm red" data-cn="${x.id}" title="Скасувати цю послугу">Скасувати</button></div>`
+      ${x.status === 'booked' && Date.parse(x.starts_at) > nowMs() ? (can(x) ? `<div class="row" style="gap:6px;margin-top:7px">${tied.has(x.id) ? '' : `<button class="btn sm" data-mv="${x.id}" title="Обрати інший день або час">Перенести</button>`}<button class="btn sm red" data-cn="${x.id}" title="Скасувати цю послугу">Скасувати</button></div>${tied.has(x.id) ? '<div class="hint">Переноситься разом з основною послугою.</div>' : ''}`
         : `<div class="hint">Змінити онлайн можна не пізніше ніж за ${v.cancel_hours} год — зателефонуйте нам.</div>`) : ''}
       </div><div class="b nw">${money(x.price)}</div></div>`).join('');
     app().innerHTML = `<div class="cl-wrap">${hero(true)}<div class="st-title"><h2>Мій запис</h2><a class="btn sm" href="#" title="Записатися ще на якусь послугу">${IC.plus} Новий запис</a></div>
@@ -512,7 +518,7 @@ const Client = (() => {
       </div></div>`;
     const ics = $('#ics'); if (ics) ics.onclick = () => downloadIcs(live.map((x) => ({ s: Date.parse(x.starts_at), e: Date.parse(x.ends_at), service: x.service, master: x.master })), C.settings);
     // «додатково» без основної не лишається: скасовують основну — скасовуються і її додаткові (той самий майстер і розділ)
-    const catOf = (x) => C.svc.get(x.service_id)?.category, orphans = (id) => { const x = live.find((y) => y.id === id); if (!x || isAddon(x.service_id)) return [];
+    const orphans = (id) => { const x = live.find((y) => y.id === id); if (!x || isAddon(x.service_id)) return [];
       const same = live.filter((y) => y.id !== id && y.staff_id === x.staff_id && catOf(y) === catOf(x)); return same.some((y) => !isAddon(y.service_id)) ? [] : same; };
     const cancel = async (id) => {
       const ex = id ? orphans(id) : [], all = !id || ex.length + 1 === live.length;
@@ -523,13 +529,13 @@ const Client = (() => {
     };
     $$('[data-cn]').forEach((b) => (b.onclick = () => cancel(b.dataset.cn)));
     const ca = $('#cnall'); if (ca) ca.onclick = () => cancel(null);
-    $$('[data-mv]').forEach((b) => (b.onclick = () => moveSheet(token, v, v.items.find((x) => x.id === b.dataset.mv))));
+    $$('[data-mv]').forEach((b) => (b.onclick = () => { const it = v.items.find((x) => x.id === b.dataset.mv); moveSheet(token, v, it, extras(it)); }));
   }
-  function moveSheet(token, v, it) {
-    const dur = (Date.parse(it.ends_at) - Date.parse(it.starts_at)) / 6e4;
+  function moveSheet(token, v, it, ex = []) {   // ex — «додатково», що переноситься разом
+    const dur = (Date.parse((ex[ex.length - 1] || it).ends_at) - Date.parse(it.starts_at)) / 6e4, wit = ex.length ? `Разом перенесеться: ${esc(ex.map((x) => x.service).join(', '))}.` : '';
     const sibs = v.items.filter((x) => x.status === 'booked');
     const skip = sibs.filter((x) => x.staff_id === it.staff_id).map((x) => [Date.parse(x.starts_at), Date.parse(x.ends_at)]);
-    const extra = sibs.filter((x) => x.id !== it.id).map((x) => [Date.parse(x.starts_at), Date.parse(x.ends_at)]);
+    const extra = sibs.filter((x) => x.id !== it.id && !ex.includes(x)).map((x) => [Date.parse(x.starts_at), Date.parse(x.ends_at)]);
     const saveCart = st.cart; st.cart = [];
     let day = dayOf(it.starts_at);
     const s = sheet({ title: 'Перенести: ' + esc(it.service), body: '<div id="mvb"></div>', onClose: () => (st.cart = saveCart) });
@@ -538,13 +544,13 @@ const Client = (() => {
       for (let i = 0; i <= C.settings.max_days; i++) { const d = addDays(t, i); days.push([d, slots(it.staff_id, dur, d, { skip, extra }).length]); }
       if (!days.find((d) => d[0] === day && d[1])) day = (days.find((d) => d[1]) || [])[0];
       const sl = day ? slots(it.staff_id, dur, day, { skip, extra }) : [];
-      $('#mvb', s.el).innerHTML = `<div class="sm mut mb">Зараз: ${esc(relDay(dayOf(it.starts_at)))}, ${fmtT(it.starts_at)} · ${esc(it.master)}</div>
+      $('#mvb', s.el).innerHTML = `<div class="sm mut mb">Зараз: ${esc(relDay(dayOf(it.starts_at)))}, ${fmtT(it.starts_at)} · ${esc(it.master)}${wit ? '<br>' + wit : ''}</div>
         ${arrows(`<div class="dstrip">${days.filter(([, n]) => n).map(([d, n]) => `<button class="dpill ${d === day ? 'on' : ''} ${n ? '' : 'off'}" ${n ? `data-d="${d}"` : 'disabled'} title="${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><div class="w">${WD[isoDow(d)]}</div><div class="d">${+d.slice(8)}</div><div class="m">${esc(fmtDay(d, { month: 'short' }).replace('.', ''))}</div></button>`).join('')}</div>`)}
         ${sl.length ? `<div class="slots mt">${sl.map((m) => `<button class="slot" data-t="${m}" title="Перенести на ${toHM(m)}">${toHM(m)}</button>`).join('')}</div>` : '<div class="empty">Немає вільного часу</div>'}`;
       $$('[data-d]', s.el).forEach((b) => (b.onclick = () => { day = b.dataset.d; draw(); }));
       $$('[data-t]', s.el).forEach((b) => (b.onclick = async () => {
         const start = new Date(dayBase(day) + +b.dataset.t * 6e4);
-        if (!(await confirmBox(`Перенести на ${relDay(day)}, ${toHM(+b.dataset.t)}?`, { ok: 'Перенести' }))) return;
+        if (!(await confirmBox(`Перенести на ${relDay(day)}, ${toHM(+b.dataset.t)}?`, { ok: 'Перенести', sub: wit }))) return;
         const { error } = await sb.rpc('client_move', { p_token: token, p_appt: it.id, p_start: start.toISOString() });
         if (error) { toast(errMsg(error), 'bad', 5000); await loadBusy(); draw(); return; }
         s.close(); toast('Запис перенесено'); visit(token);
