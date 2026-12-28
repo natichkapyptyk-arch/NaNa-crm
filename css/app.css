@@ -572,7 +572,7 @@ body.cal-full{overflow:hidden}
 .cal-days::-webkit-scrollbar{display:none}
 .cal-days .cd{flex:none;min-width:74px;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px;border:1.5px solid transparent;border-radius:12px;background:transparent;color:var(--ink2);font:inherit;cursor:pointer}
 .cal-days .cd span{font-size:11px;color:var(--mut);font-weight:600}
-.cal-days .cd b{font-size:15px;white-space:nowrap}
+.cal-days .cd b{font-size:15px;white-space:nowrap} .cal-days .cd i{font-style:normal}
 .cal-days .cd:hover{border-color:var(--kpih)}
 .cal-days .cd.td b{color:var(--hd)}
 .cal-days .cd.td{border-color:var(--yelb)}
@@ -597,14 +597,15 @@ body.cal-full .cal-days{display:none}
   .seg button.on{background:var(--yel);color:#20201E}
   .on-cal #st-bell{position:relative;width:42px;padding:0} .on-cal #st-bell .badge{position:absolute;top:-6px;right:-5px} .on-cal #st-bell .badge.onl{top:auto;bottom:-6px;padding:0 4px;font-size:10px;height:17px}
   .cal-g .st-shell{min-height:0} .cal-g .st-main{padding:0} .cal-g .viewas{margin:0;border-radius:0}
-  .cal-g .cal-wrap{border:0;border-radius:0;box-shadow:none} .cal-g .cal-bd{padding-bottom:76px} .cal-g .cal-days-sp{display:none}
+  .cal-g .cal-wrap{border:0;border-radius:0;box-shadow:none} .cal-g .cal-bd{padding-bottom:58px} .cal-g .cal-days-sp{display:none}
   .cal-cnt{min-width:21px;height:21px;padding:0 5px;font-size:12px;border-radius:7px}
   .cal-flt,.cal-now{position:fixed;right:8px;z-index:64;width:52px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--card);color:var(--ink);border:1.5px solid var(--kpib);border-radius:16px;box-shadow:0 6px 22px rgba(30,30,28,.22);cursor:pointer;font:inherit}
-  .cal-flt{bottom:calc(66px + var(--tb));height:62px} .cal-flt.on{background:var(--yel);border-color:var(--yel);color:#20201E} .cal-flt.due::after{content:'';position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
-  .cal-now{bottom:calc(136px + var(--tb));height:52px} .cal-now span{min-width:26px;height:25px;border:2px solid currentColor;border-top-width:5px;border-radius:7px;font-size:12.5px;font-weight:800;line-height:18px;text-align:center}
-  .cal-days{height:62px;position:fixed;left:8px;right:68px;bottom:calc(66px + var(--tb));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
-  .cal-days .cd{min-width:70px;padding:5px 6px}
-  .cal-days-sp{display:block;height:66px}
+  .cal-flt{bottom:calc(66px + var(--tb));height:44px} .cal-flt.on{background:var(--yel);border-color:var(--yel);color:#20201E} .cal-flt.due::after{content:'';position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
+  .cal-now{bottom:calc(118px + var(--tb));height:48px} .cal-now span{min-width:26px;height:25px;border:2px solid currentColor;border-top-width:5px;border-radius:7px;font-size:12.5px;font-weight:800;line-height:18px;text-align:center}
+  .cal-days{height:44px;padding:3px;gap:4px;border-radius:14px;position:fixed;left:8px;right:68px;bottom:calc(66px + var(--tb));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
+  /* смужка днів — один рядок «Пн 28»; місяць видно лише біля 1-го числа */
+  .cal-days .cd{min-width:58px;padding:0 6px;flex-direction:row-reverse;justify-content:center;gap:4px;border-radius:10px} .cal-days .cd span,.cal-days .cd i{display:none} .cal-days .cd.m1 span{display:inline;font-size:13px;text-transform:lowercase}
+  .cal-days-sp{display:block;height:48px}
   .cal-head{padding:6px;font-size:13px;min-height:48px;gap:5px}
   .cal-head .ava.s{width:28px;height:28px;font-size:11px}
   .cal-times div{right:4px;font-size:11px}

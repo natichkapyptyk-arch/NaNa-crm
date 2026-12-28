@@ -290,7 +290,7 @@ const Staff = (() => {
   /* ================= календар ================= */
   async function pCal(main, arg) {
     S.day = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : S.day || today();
-    const ms = masters();
+    const ms = [...masters()].sort((x, y) => (y.id === S.me.id) - (x.id === S.me.id));   // свій стовпчик — завжди перший, решта у звичному порядку
     if (!S.calSel) S.calSel = 'all';   // кожен (і майстриня) одразу бачить записи всіх майстрів; свій стовпчик — фільтром угорі
     const shown = S.calSel === 'all' ? ms : ms.filter((m) => m.id === S.calSel);
     const dd = await dayData(S.day, shown.map((m) => m.id));
@@ -319,7 +319,7 @@ const Staff = (() => {
       <div id="c-body"></div>
       <div class="cal-days" id="c-days" role="tablist" aria-label="Дні">${(() => { let h = ''; for (let i = -7; i <= 35; i++) { const d = addDays(S.day, i);
         const mo = fmtDay(d, { month: 'short' }).replace('.', ''), wd = fmtDay(d, { weekday: 'short' }).replace('.', '');
-        h += `<button type="button" class="cd ${d === S.day ? 'on' : ''} ${d === today() ? 'td' : ''}" data-d="${d}" title="${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${esc(mo.charAt(0).toUpperCase() + mo.slice(1))}</span><b>${esc(wd.charAt(0).toUpperCase() + wd.slice(1))}, ${+d.slice(8)}</b></button>`; } return h; })()}</div>
+        h += `<button type="button" class="cd ${d === S.day ? 'on' : ''} ${d === today() ? 'td' : ''} ${+d.slice(8) === 1 ? 'm1' : ''}" data-d="${d}" title="${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${esc(mo.charAt(0).toUpperCase() + mo.slice(1))}</span><b>${esc(wd.charAt(0).toUpperCase() + wd.slice(1))}<i>,</i> ${+d.slice(8)}</b></button>`; } return h; })()}</div>
       <button type="button" class="cal-flt ${S.calSel !== 'all' || S.showCancel ? 'on' : ''} ${act.some(isDue) ? 'due' : ''}" id="c-flt" title="Кого показати: майстри, скасовані записи, підсумок дня">${IC.filter}</button>
       ${S.day !== today() ? `<button type="button" class="cal-now" id="c-now" title="Повернутись до сьогодні" aria-label="Сьогодні"><span>${+today().slice(8)}</span></button>` : ''}
       <div class="cal-days-sp"></div>`;
@@ -485,7 +485,7 @@ const Staff = (() => {
       if (!d) return;
       if (!d.on) { if (Math.hypot(x - d.x0, y - d.y0) < 8) return; if (d.touch) { clearTimeout(d.t); d = null; return; } start(); }
       const wr = wrap.getBoundingClientRect();   // біля краю — сітка сама прокручується
-      if (y < wr.top + 70) wrap.scrollTop -= 14; else if (y > wr.bottom - (innerWidth < 600 && !S.calFull ? 110 : 40)) wrap.scrollTop += 14;   // на телефоні низ сітки під смужкою днів
+      if (y < wr.top + 70) wrap.scrollTop -= 14; else if (y > wr.bottom - (innerWidth < 600 && !S.calFull ? 92 : 40)) wrap.scrollTop += 14;   // на телефоні низ сітки під смужкою днів
       const xs = $('.cal-xs', body); if (xs) { if (x < wr.left + 60) xs.scrollLeft -= 14; else if (x > wr.right - 30) xs.scrollLeft += 14; }
       const col = colAt(x) || d.col; if (!col) return;
       const dur = durOf(d.g), cr = col.getBoundingClientRect();
