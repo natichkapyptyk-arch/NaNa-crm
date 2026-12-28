@@ -868,3 +868,4 @@ body:not(:has(#st-main)) .upd{display:none}
 .ver-ln{display:block;width:100%;border:0;background:none;padding:10px 8px;margin-top:4px;font:inherit;font-size:12.5px;line-height:1.4;color:var(--mut);text-align:center;cursor:pointer} .ver-ln u{white-space:nowrap} .st-nav .ver-ln{text-align:left;padding:8px 12px;font-size:12px}
 .news{margin:0;padding:0 0 0 20px;font-size:15.5px;line-height:1.45} .news li+li{margin-top:10px} .news li::marker{color:var(--hd)}
 .tmq-b span{display:inline-flex;align-items:center;gap:8px;white-space:nowrap} .tmq-b small{color:var(--mut)} @media (min-width:760px){.tmq-b small{display:none}}
+.s-row.alt{width:100%;text-align:left;font:inherit;color:inherit} .s-row.alt .nm,.s-row.alt .ds{display:block} .s-row.alt .ds b{color:var(--ink)} .s-row.alt .grow{min-width:0}

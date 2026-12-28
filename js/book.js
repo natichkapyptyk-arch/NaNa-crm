@@ -188,6 +188,18 @@ const Client = (() => {
       ${cats.length > 1 ? `<div class="chips scroll mb"><button class="chip ${!st.cat || !cats.includes(st.cat) ? 'on' : ''}" data-cat2="" title="Усі послуги майстра">Усі</button>${cats.map((c) => `<button class="chip ${st.cat === c ? 'on' : ''}" data-cat2="${esc(c)}" title="Лише ${esc(c.toLowerCase())}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${rows}`;
   }
+  // у майстрині немає часу на послугу: хто ще її робить і найближче віконце (спершу — у день візиту, якщо він уже є)
+  function vNoTime(m, sid, vd) {
+    const t = today(), all = C.masters.filter((o) => o.id !== m.id && C.ms.get(o.id)?.has(sid)), days = Array.from({ length: C.settings.max_days + 1 }, (_, i) => addDays(t, i)); if (vd) days.unshift(vd);
+    const l = all.map((o) => { const x = C.ms.get(o.id).get(sid); for (const d of days) { const sl = slots(o.id, x.dur, d, { ignore: st.edit }); if (sl.length) return { o, x, d, at: sl[0] }; } return null; }).filter(Boolean)
+      .sort((a, b) => (b.d === vd) - (a.d === vd) || (a.d < b.d ? -1 : a.d > b.d ? 1 : a.at - b.at));
+    const when = (d) => (d === t ? 'сьогодні' : d === addDays(t, 1) ? 'завтра' : fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' })), ph = C.settings.phone, ig = C.settings.instagram;
+    const head = `<div class="empty"${l.length ? ' style="padding:12px 12px 0"' : ''}><div class="big">🗓</div><b style="color:var(--ink)">${esc(m.first_name)}: на цю послугу вільного часу поки\u00a0немає</b>`;
+    if (l.length) return `${head}</div><div class="s-cat">Цю послугу ${l.length > 1 ? 'роблять' : 'робить'} ще</div>${l.map(({ o, x, d, at }) => `<button type="button" class="s-row alt" data-alt="${o.id}" data-aday="${d}" title="Подивитись вільний час: ${esc(fullName(o))}">
+      ${avatar(o, 's')}<span class="grow"><span class="nm">${esc(fullName(o))}</span><span class="ds">Найближче: <b>${esc(when(d))} о ${toHM(at)}</b>${d === vd ? ' · день вашого візиту' : ''}</span></span><span class="pr">${fromTxt(sid, o.id)}${money(x.price)}<small>${durTxt(x.dur)}</small></span></button>`).join('')}`;
+    return `${head}<div style="margin-top:6px">${all.length ? 'В інших майстрів на неї теж усе зайнято.' : 'Її робить лише цей майстер.'}${ph || ig ? ' Напишіть або зателефонуйте нам — підберемо час.' : ''}</div>
+      <div class="row wrap mt" style="justify-content:center">${ph ? `<a class="btn" href="tel:${esc(ph)}" title="Зателефонувати в салон">${IC.call.replace('<svg', '<svg width="18" height="18"')} Зателефонувати</a>` : ''}${ig ? `<a class="btn" href="https://instagram.com/${encodeURIComponent(ig)}" target="_blank" rel="noopener" title="Написати нам в Instagram">${IC.ig.replace('<svg', '<svg width="18" height="18"')} Instagram</a>` : ''}</div></div>`;
+  }
   function vTime() {
     const m = C.mas.get(st.mid), s = C.svc.get(st.sid), x = C.ms.get(st.mid)?.get(st.sid);
     if (!m || !s || !x) { st.step = 'masters'; return vMasters(); }
@@ -201,7 +213,7 @@ const Client = (() => {
     const strip = days.filter(([, n]) => n).map(([d, n]) => `<button class="dpill ${d === st.day ? 'on' : ''} ${n ? '' : 'off'} ${d === vd ? 'visit' : ''}" ${n ? `data-day="${d}"` : 'disabled'} title="${n ? esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' })) + ': вільних віконець — ' + n : 'Немає вільного часу'}">
       <div class="w">${WD[isoDow(d)]}</div><div class="d">${+d.slice(8)}</div><div class="m">${esc(fmtDay(d, { month: 'short' }).replace('.', ''))}</div></button>`).join('');
     let body = '';
-    if (!st.day) body = '<div class="empty"><div class="big">🗓</div>У найближчі дні вільного часу немає. Спробуйте іншого майстра або зателефонуйте нам.</div>';
+    if (!st.day) body = vNoTime(m, s.id, vd);
     else {
       const sl = slots(m.id, x.dur + addDur, st.day, { ignore: st.edit });
       const g = [['Ранок', sl.filter((v) => v < 720)], ['День', sl.filter((v) => v >= 720 && v < 1020)], ['Вечір', sl.filter((v) => v >= 1020)]];
@@ -220,7 +232,7 @@ const Client = (() => {
     }
     return `${stepsBar()}<div class="st-title"><button class="btn ghost ico" data-back="services" title="Назад — до послуг">${IC.back}</button><h2>Оберіть день і час</h2></div>
       <div class="s-row inCart" style="cursor:default">${(s.photos || [])[0] ? `<button class="s-ph" data-gal="${s.id}" title="Подивитись фото робіт"><img src="${esc(s.photos[0])}" alt=""></button>` : ''}<div class="grow"><div class="nm">${esc(s.name)}</div><div class="ds">Майстер: ${esc(fullName(m))}</div></div><div class="pr">${money(x.price)}<small>${durTxt(x.dur)}</small></div></div>
-      ${arrows(`<div class="dstrip" id="dstrip">${strip}</div>`)}${body}`;
+      ${strip ? arrows(`<div class="dstrip" id="dstrip">${strip}</div>`) : ''}${body}`;
   }
   function vCart() {
     if (!st.cart.length) { st.step = 'masters'; return vMasters(); }
@@ -339,6 +351,7 @@ const Client = (() => {
       if (old) { st.cart[st.edit] = item; if (old.mid !== item.mid) st.cart = st.cart.filter((y) => y.of !== item.k); else rechain(item.k); } else st.cart.push(item);
       st.edit = -1; goStep('cart');
     }));
+    $$('[data-alt]', a).forEach((b) => (b.onclick = () => { st.mid = b.dataset.alt; st.day = b.dataset.aday; goStep('time'); }));
     $$('[data-edit]', a).forEach((b) => (b.onclick = () => { const i = +b.dataset.edit, x = st.cart[i]; st.edit = i; st.mid = x.mid; st.sid = x.sid; st.day = dayOf(x.s); goStep('time'); }));
     $$('[data-del]', a).forEach((b) => (b.onclick = () => { const x = st.cart[+b.dataset.del]; st.cart = st.cart.filter((y) => y !== x && y.of !== x.k); if (x.of) rechain(x.of); render(); }));
     $$('[data-addon]', a).forEach((b) => (b.onclick = () => addAddon(+b.dataset.of, b.dataset.addon)));
