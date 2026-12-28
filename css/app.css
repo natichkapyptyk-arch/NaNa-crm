@@ -320,6 +320,8 @@ h3{font-size:16px}
   .st-tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border-radius:11px;text-decoration:none;font-size:11px;font-weight:700;color:var(--mut);border:1.5px solid transparent}
   .st-tabs a svg{width:23px;height:23px}
   .st-tabs a.on{color:var(--navon);background:var(--yels);border-color:var(--yelb)}
+  .cal-bar #c-new{display:none}   /* новий запис — «+» у нижньому меню */
+  .st-tabs .tab-add{justify-content:center;padding:0} .tab-add i{width:52px;height:46px;border-radius:15px;background:var(--yel);color:#20201E;display:flex;align-items:center;justify-content:center} .tab-add:active i{transform:scale(.95)}
   .st-top .brand b,.st-top .me .nm{display:none}
   .st-top .me{padding:3px}
   .st-top{gap:8px}
@@ -335,7 +337,7 @@ h3{font-size:16px}
 .cal-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .cal-day{font-weight:800;font-size:17px;min-width:150px;text-align:center;padding:0 4px}
 .cal-wrap{background:var(--card);border:1.5px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);overflow:auto;max-height:calc(100vh - 230px);position:relative}
-.cal-grid{display:grid;position:relative;min-width:100%;width:max-content}
+.cal-grid{display:grid;position:relative;width:100%}
 .cal-head{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1.5px solid var(--line);display:flex;align-items:center;gap:8px;padding:8px 10px;font-weight:800;font-size:14px;min-height:52px}
 .cal-head.tm{left:0;z-index:7;border-right:1.5px solid var(--line)}
 a.cal-head.lnk{color:inherit;text-decoration:none;cursor:pointer;transition:background .12s} a.cal-head.lnk:hover{background:var(--soft)} a.cal-head.lnk:hover .ell{text-decoration:underline}
@@ -578,23 +580,28 @@ body.cal-full .cal-days{display:none}
 @keyframes swInL{from{transform:translateX(-36px);opacity:.35}to{transform:none;opacity:1}}
 #c-body.sw-in-r{animation:swInR .18s ease-out}
 #c-body.sw-in-l{animation:swInL .18s ease-out}
+.st-cal,.cal-flt,.cal-now{display:none}
 /* календар на телефоні */
 @media (max-width:599px){
-  .cal-bar{gap:4px;flex-wrap:nowrap}
-  .cal-bar .cal-day{display:none}
-  .ttl-date{font-size:17px;padding:6px 8px;margin-left:-8px}
-  .cal-bar .grow{flex:1 1 auto!important}
-  .cal-bar .cal-day::first-letter{text-transform:uppercase}
-  .cal-bar .cb-t{display:none}
-  .cal-bar #c-prev,.cal-bar #c-next,.cal-bar #c-mode,.cal-bar #c-block{width:38px;min-width:38px;padding:0;justify-content:center;flex:none}
-  .cal-bar #c-today{padding:0 9px;font-size:13px;flex:none}
-  .cal-bar .grow{flex:0 0 2px}
-  /* «+ Запис» — кругла кнопка внизу праворуч, завжди під пальцем */
-  .cal-days{position:fixed;left:8px;right:8px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
+  /* як в EasyWeek: угорі лише дата, сітка/список, замок і дзвіночок; сітка — одразу під ними й на всю ширину; новий запис — «+» у нижньому меню */
+  .cal-bar,.cal-chips,.cal-g .cal-sum{display:none}
+  .on-cal .st-top .brand,.on-cal .st-top .me{display:none}
+  .on-cal .ttl-date{font-size:21px;padding:6px 8px;margin-left:-8px}
+  .st-cal{display:flex;align-items:center;gap:8px} .st-cal:empty{display:none}
+  .seg{display:flex;padding:3px;border-radius:13px;background:rgba(255,255,255,.1)}
+  .seg button{width:38px;height:36px;padding:0;border:0;border-radius:10px;background:none;color:rgba(255,255,255,.75);display:flex;align-items:center;justify-content:center;cursor:pointer} .seg svg{width:20px;height:20px}
+  .seg button.on{background:var(--yel);color:#20201E}
+  .on-cal #st-bell{position:relative;width:42px;padding:0} .on-cal #st-bell .badge{position:absolute;top:-6px;right:-5px} .on-cal #st-bell .badge.onl{top:auto;bottom:-6px;padding:0 4px;font-size:10px;height:17px}
+  .cal-g .st-shell{min-height:0} .cal-g .st-main{padding:0} .cal-g .viewas{margin:0;border-radius:0}
+  .cal-g .cal-wrap{border:0;border-radius:0;box-shadow:none} .cal-g .cal-bd{padding-bottom:76px} .cal-g .cal-days-sp{display:none}
+  .cal-cnt{min-width:21px;height:21px;padding:0 5px;font-size:12px;border-radius:7px}
+  .cal-flt,.cal-now{position:fixed;right:8px;z-index:64;width:52px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--card);color:var(--ink);border:1.5px solid var(--kpib);border-radius:16px;box-shadow:0 6px 22px rgba(30,30,28,.22);cursor:pointer;font:inherit}
+  .cal-flt{bottom:calc(70px + env(safe-area-inset-bottom));height:62px} .cal-flt.on{background:var(--yel);border-color:var(--yel);color:#20201E} .cal-flt.due::after{content:'';position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
+  .cal-now{bottom:calc(140px + env(safe-area-inset-bottom));height:52px} .cal-now span{min-width:26px;height:25px;border:2px solid currentColor;border-top-width:5px;border-radius:7px;font-size:12.5px;font-weight:800;line-height:18px;text-align:center}
+  .cal-days{height:62px;position:fixed;left:8px;right:68px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
   .cal-days .cd{min-width:70px;padding:5px 6px}
   .cal-days-sp{display:block;height:66px}
-  .cal-bar #c-new{position:fixed;right:14px;bottom:calc(146px + env(safe-area-inset-bottom));z-index:65;height:54px;padding:0 20px;border-radius:999px;box-shadow:0 8px 24px rgba(30,30,28,.28);font-size:15px}
-  .cal-head{padding:6px 8px;font-size:13px;min-height:46px;gap:6px}
+  .cal-head{padding:6px;font-size:13px;min-height:48px;gap:5px}
   .cal-head .ava.s{width:28px;height:28px;font-size:11px}
   .cal-times div{right:4px;font-size:11px}
   .cal-col .ap{left:2px;right:2px;padding:4px 6px;font-size:12px}
@@ -616,8 +623,8 @@ body.cal-full .st-tabs,body.cal-full .cal-bar #c-new{display:none!important}
 .cal-hd{position:sticky;top:0;z-index:6;display:flex;background:var(--card)}
 .cal-hd .cal-head.tm{width:var(--tw);flex:none;position:static}
 .cal-hx{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
-.cal-hg{display:grid;min-width:100%;width:max-content}
-.cal-hg .cal-head{position:static}
+.cal-hg{display:grid;width:100%}
+.cal-hg .cal-head{position:static;min-width:0} .ch-n{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25} .ch-n small{font-size:11.5px;font-weight:600;color:var(--mut)}
 .cal-bd{display:flex;align-items:flex-start}
 .cal-bd .cal-times{position:relative;left:auto;width:var(--tw);flex:none}
 .cal-xs{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}
@@ -824,3 +831,4 @@ body:has(.lbx) #toasts{bottom:auto;top:max(64px,calc(env(safe-area-inset-top) + 
 .moved+#app .st-top,.moved+#app .cl-hero{margin-top:calc(-1*env(safe-area-inset-top))}
 .moved .btn{flex:none;min-height:40px;background:var(--card);color:var(--ink)} .moved .x{flex:none;border:0;background:none;color:inherit;font-size:16px;width:40px;height:40px;margin-right:-8px;cursor:pointer;padding:0}
 @media print{.moved{display:none}}
+.fl.on{border-color:var(--yelb);background:var(--yels)} .fl .cal-cnt{margin:0} .fl-v{width:18px;text-align:center;font-weight:800;color:var(--hd)}
