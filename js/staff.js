@@ -959,9 +959,49 @@ const Staff = (() => {
         lightbox(L.map((x) => x.url), i, { captions: L.map(cap),
           save: isOwner() && !S.viewAs ? (n) => `nana-${dayOf(a.starts_at)}-${L[n].kind === 'before' ? 'do' : 'pislia'}-${L.filter((x, m) => m <= n && x.kind === L[n].kind).length}.jpg` : null, rotate: { deg: (n) => L[n].rot || 0, set: phMine(a.staff_id) && !S.viewAs ? (n, d) => turn(L[n], d) : null }, action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
       const inp = $('input', c); if (inp) inp.onchange = () => add(k, inp.files);
+      // колаж — лише власницям, коли є обидва фото; у вікні оплати не показуємо
+      const g = $('[data-clg]', host), P = { before: of('before').filter((x) => x.url), after: of('after').filter((x) => x.url) }, can = isOwner() && !S.viewAs && P.before.length && P.after.length && !host.closest('[data-pg]');
+      g.innerHTML = can ? '<button type="button" class="btn sm mt" title="Два фото поруч з логотипом студії — одним файлом для Instagram">🖼 Колаж «до і після»</button>' : ''; if (can) g.firstChild.onclick = () => collageSheet(P, dayOf(a.starts_at));
     };
-    host.innerHTML = `<div class="ph2"><div data-phc="before"></div><div data-phc="after"></div></div>`; draw('before'); draw('after');
+    host.innerHTML = `<div class="ph2"><div data-phc="before"></div><div data-phc="after"></div></div><div data-clg></div>`; draw('before'); draw('after');
     return { has: () => ({ before: of('before').length, after: of('after').length }), busy: () => load.before + load.after > 0 };
+  }
+  // колаж «до і після» для Instagram: квадрат 1080×1080, два фото поруч і смужка з логотипом. P — { before: [], after: [] } (рядки appt_photos з url)
+  function collageSheet(P, day) {
+    const W = 1080, H = 900, GAP = 6, CW = (W - GAP) / 2, KS = ['before', 'after'], side = {}, urls = []; let logo = null, file = null, tm;
+    const s = sheet({ title: 'Колаж «до і після»', body: `<canvas class="clg" width="${W}" height="${W}" role="img" aria-label="Колаж: фото до і після"></canvas><div class="hint mt">Посуньте фото, щоб робота була в кадрі. Кнопками − і + можна змінити розмір.</div>
+        <div class="ph2 mt">${KS.map((k) => `<div data-cs="${k}"><div class="row" style="gap:8px"><b class="grow sm">${PH[k]}</b><button type="button" class="btn sm ico" data-z="-1" title="Зменшити фото «${PH[k].toLowerCase()}»">−</button><button type="button" class="btn sm ico" data-z="1" title="Збільшити фото «${PH[k].toLowerCase()}»">+</button></div>
+          ${P[k].length > 1 ? `<div class="ph2-g clg-t">${P[k].map((x, i) => `<button type="button" class="ph2-i" data-ci="${i}" title="Взяти це фото"><img src="${esc(x.url)}" alt=""${x.rot ? ` style="transform:rotate(${+x.rot}deg)"` : ''}></button>`).join('')}</div>` : ''}</div>`).join('')}</div>`,
+      foot: '<button class="btn pri" data-save disabled title="Зберегти колаж собі. На iPhone далі виберіть «Зберегти зображення»">⬇ Завантажити</button>', onClose: () => { clearTimeout(tm); urls.forEach((u) => URL.revokeObjectURL(u)); } });
+    const cv = $('.clg', s.el), g = cv.getContext('2d'), btn = $('[data-save]', s.el), pic = (u) => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = u; });
+    const size = (o) => { const k = Math.max(CW / o.im.width, H / o.im.height) * o.z; return [o.im.width * k, o.im.height * k]; };
+    const paint = () => {
+      g.fillStyle = '#fff'; g.fillRect(0, 0, W, W);
+      KS.forEach((k, n) => { const o = side[k], x0 = n * (CW + GAP);
+        g.save(); g.beginPath(); g.rect(x0, 0, CW, H); g.clip(); g.fillStyle = '#DEDED7'; g.fillRect(x0, 0, CW, H);
+        if (o?.im) { const [w, h] = size(o); g.drawImage(o.im, x0 - (w - CW) * o.fx, -(h - H) * o.fy, w, h); }
+        g.restore(); const t = PH[k].toUpperCase(); g.font = '800 30px Manrope, sans-serif'; g.textBaseline = 'middle'; const tw = g.measureText(t).width;
+        g.strokeStyle = '#E4EA20'; g.lineWidth = 56; g.lineCap = 'round'; g.beginPath(); g.moveTo(x0 + 56, 56); g.lineTo(x0 + 56 + Math.max(0, tw - 8), 56); g.stroke(); g.fillStyle = '#2B2B29'; g.fillText(t, x0 + 52, 58); });
+      g.fillStyle = '#4E4E4C'; g.fillRect(0, H, W, W - H); if (logo) { const h = 148, w = (h * logo.width) / logo.height; g.drawImage(logo, (W - w) / 2, H + (W - H - h) / 2, w, h); }
+      const ok = !!(side.before?.im && side.after?.im && logo); btn.disabled = !ok; file = null; clearTimeout(tm); if (ok) tm = setTimeout(() => make().catch(() => {}), 350); };
+    // файл готуємо наперед: iPhone відкриває своє віконце лише відразу після натиску
+    const make = () => (file ||= new Promise((ok, bad) => cv.toBlob((b) => (b ? ok(new File([b], `nana-${day}-do-pislia.jpg`, { type: 'image/jpeg' })) : bad(new Error('blob'))), 'image/jpeg', 0.93)));
+    const take = async (k, i) => { const x = P[k][i], o = (side[k] = { im: null, fx: 0.5, fy: 0.5, z: 1 }); $$(`[data-cs="${k}"] [data-ci]`, s.el).forEach((b) => b.classList.toggle('on', +b.dataset.ci === i)); paint();
+      try { const u = await rotImg(x.url, x.rot || 0); if (!s.ov.isConnected) return URL.revokeObjectURL(u); urls.push(u); o.im = await pic(u); if (side[k] === o && s.ov.isConnected) paint(); }
+      catch (e) { if (side[k] === o && s.ov.isConnected) toast('Фото не завантажилось. Перевірте інтернет і відкрийте колаж ще раз', 'bad', 5000); } };
+    const zoom = (o, z) => { o.z = Math.max(1, Math.min(4, z)); paint(); };
+    $$('[data-cs]', s.el).forEach((c) => { const k = c.dataset.cs; $$('[data-z]', c).forEach((b) => (b.onclick = () => { const o = side[k]; if (o?.im) zoom(o, o.z * (b.dataset.z > 0 ? 1.15 : 1 / 1.15)); })); $$('[data-ci]', c).forEach((b) => (b.onclick = () => take(k, +b.dataset.ci))); });
+    // пальцем або мишкою: один дотик — посунути, два — змінити розмір
+    const pt = new Map(); let cur = null, gap = 0; const dist = () => { const [a, b] = [...pt.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    cv.onpointerdown = (e) => { const r = cv.getBoundingClientRect(); if (!pt.size) { const o = (e.clientY - r.top) / r.height * W < H ? side[(e.clientX - r.left) / r.width < 0.5 ? 'before' : 'after'] : null; if (!o?.im) return; cur = o; }
+      if (pt.size > 1) return; cv.setPointerCapture(e.pointerId); pt.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pt.size === 2) gap = dist(); };
+    cv.onpointermove = (e) => { const p = pt.get(e.pointerId); if (!p || !cur) return; const q = { x: e.clientX, y: e.clientY }, f = W / cv.getBoundingClientRect().width; pt.set(e.pointerId, q);
+      if (pt.size === 2) { const d = dist(); if (gap > 0) zoom(cur, (cur.z * d) / gap); gap = d; return; }
+      const [w, h] = size(cur), mv = (v, d, room) => (room < 1 ? 0.5 : Math.max(0, Math.min(1, v - (d * f) / room))); cur.fx = mv(cur.fx, q.x - p.x, w - CW); cur.fy = mv(cur.fy, q.y - p.y, h - H); paint(); };
+    cv.onpointerup = cv.onpointercancel = (e) => { pt.delete(e.pointerId); if (!pt.size) cur = null; };
+    btn.onclick = async () => { try { const f = await busy(btn, make); if (f) await saveFile(f); } catch (e) { toast('Колаж не збережено. Спробуйте ще раз', 'bad', 5000); } };
+    take('before', 0); take('after', 0); pic('img/logo.png').then((i) => { logo = i; paint(); }, () => toast('Логотип не завантажився. Перевірте інтернет і відкрийте колаж ще раз', 'bad', 5000));
+    document.fonts?.load('800 30px Manrope', 'ДО ПІСЛЯ').then(() => s.ov.isConnected && paint()).catch(() => {});
   }
   // фото у вікні оплати: окремо по кожній майстрині візиту; без «до» чи «після» — потрібна причина
   async function payPhotos(host, a, items) {

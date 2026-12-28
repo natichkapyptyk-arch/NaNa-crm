@@ -869,3 +869,5 @@ body:not(:has(#st-main)) .upd{display:none}
 .news{margin:0;padding:0 0 0 20px;font-size:15.5px;line-height:1.45} .news li+li{margin-top:10px} .news li::marker{color:var(--hd)}
 .tmq-b span{display:inline-flex;align-items:center;gap:8px;white-space:nowrap} .tmq-b small{color:var(--mut)} @media (min-width:760px){.tmq-b small{display:none}}
 .s-row.alt{width:100%;text-align:left;font:inherit;color:inherit} .s-row.alt .nm,.s-row.alt .ds{display:block} .s-row.alt .ds b{color:var(--ink)} .s-row.alt .grow{min-width:0}
+.clg{display:block;width:min(100%,56vh);aspect-ratio:1;margin:0 auto;border-radius:12px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none} .clg:active{cursor:grabbing}
+.clg-t{margin-top:8px} .clg-t .ph2-i{width:56px;height:56px;cursor:pointer} .clg-t .ph2-i.on{border-color:var(--yel2);box-shadow:0 0 0 2px var(--yel2)}
