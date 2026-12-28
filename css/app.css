@@ -36,6 +36,10 @@
 }}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
+:root{--tb:max(6px,calc(env(safe-area-inset-bottom) - 14px))}   /* відступ під підписами нижнього меню: на iPhone меню майже до самого краю, але вище системної риски */
+/* iPhone, програма з іконки: якщо сторінка нижча за екран, iOS «вкорочує» його на висоту годинника й під нижнім меню лишається порожня смуга (WebKit 301108, 313800).
+   Сторінка на всю висоту екрана — смуги немає. Не прибирати! */
+@media (display-mode:standalone),(display-mode:fullscreen){html{min-height:100vh;min-height:min(100lvh,calc(100% + env(safe-area-inset-top)))}}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -316,7 +320,7 @@ h3{font-size:16px}
 @media (max-width:899px){
   .st-nav{display:none}
   .st-main{padding:14px 12px calc(90px + env(safe-area-inset-bottom))}
-  .st-tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:70;background:var(--card);border-top:1.5px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(30,30,28,.07)}
+  .st-tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:70;background:var(--card);border-top:1.5px solid var(--line);padding:6px 4px var(--tb);box-shadow:0 -6px 20px rgba(30,30,28,.07)}
   .st-tabs a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border-radius:11px;text-decoration:none;font-size:11px;font-weight:700;color:var(--mut);border:1.5px solid transparent}
   .st-tabs a svg{width:23px;height:23px}
   .st-tabs a.on{color:var(--navon);background:var(--yels);border-color:var(--yelb)}
@@ -596,9 +600,9 @@ body.cal-full .cal-days{display:none}
   .cal-g .cal-wrap{border:0;border-radius:0;box-shadow:none} .cal-g .cal-bd{padding-bottom:76px} .cal-g .cal-days-sp{display:none}
   .cal-cnt{min-width:21px;height:21px;padding:0 5px;font-size:12px;border-radius:7px}
   .cal-flt,.cal-now{position:fixed;right:8px;z-index:64;width:52px;padding:0;display:flex;align-items:center;justify-content:center;background:var(--card);color:var(--ink);border:1.5px solid var(--kpib);border-radius:16px;box-shadow:0 6px 22px rgba(30,30,28,.22);cursor:pointer;font:inherit}
-  .cal-flt{bottom:calc(70px + env(safe-area-inset-bottom));height:62px} .cal-flt.on{background:var(--yel);border-color:var(--yel);color:#20201E} .cal-flt.due::after{content:'';position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
-  .cal-now{bottom:calc(140px + env(safe-area-inset-bottom));height:52px} .cal-now span{min-width:26px;height:25px;border:2px solid currentColor;border-top-width:5px;border-radius:7px;font-size:12.5px;font-weight:800;line-height:18px;text-align:center}
-  .cal-days{height:62px;position:fixed;left:8px;right:68px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
+  .cal-flt{bottom:calc(66px + var(--tb));height:62px} .cal-flt.on{background:var(--yel);border-color:var(--yel);color:#20201E} .cal-flt.due::after{content:'';position:absolute;top:-4px;right:-3px;width:13px;height:13px;border-radius:50%;background:var(--bad);border:2px solid var(--card)}
+  .cal-now{bottom:calc(136px + var(--tb));height:52px} .cal-now span{min-width:26px;height:25px;border:2px solid currentColor;border-top-width:5px;border-radius:7px;font-size:12.5px;font-weight:800;line-height:18px;text-align:center}
+  .cal-days{height:62px;position:fixed;left:8px;right:68px;bottom:calc(66px + var(--tb));z-index:64;margin:0;box-shadow:0 6px 22px rgba(30,30,28,.22)}
   .cal-days .cd{min-width:70px;padding:5px 6px}
   .cal-days-sp{display:block;height:66px}
   .cal-head{padding:6px;font-size:13px;min-height:48px;gap:5px}

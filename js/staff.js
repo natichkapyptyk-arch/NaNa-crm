@@ -442,11 +442,12 @@ const Staff = (() => {
     xs.addEventListener('scroll', sync(xs, hx), { passive: true }); hx.addEventListener('scroll', sync(hx, xs), { passive: true });
     calFull(body, S.calFull);
     // сітка займає весь екран до нижнього меню — гортається всередині, а не вся сторінка
-    const fit = () => { if (!wrap.isConnected) return removeEventListener('resize', fit); if (wrap.classList.contains('full')) { wrap.style.maxHeight = ''; return; }
-      const tabs = $('#st-tabs'), tb = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.offsetHeight : 0;
+    const fit = () => { if (!wrap.isConnected) { removeEventListener('resize', fit); return window.visualViewport?.removeEventListener('resize', fit); } if (wrap.classList.contains('full')) { wrap.style.maxHeight = ''; return; }
+      const tabs = $('#st-tabs'), end = tabs && getComputedStyle(tabs).display !== 'none' ? tabs.getBoundingClientRect().top : innerHeight;   // де справді починається нижнє меню
       const cd = $('#c-days'), cdh = cd && getComputedStyle(cd).position === 'fixed' ? cd.offsetHeight + 8 : 0;   // смужка днів над нижнім меню
-      wrap.style.maxHeight = Math.max(280, innerHeight - (wrap.getBoundingClientRect().top + scrollY) - tb - (innerWidth < 600 ? 0 : cdh + 14)) + 'px'; };   // телефон: сітка до самого меню, смужка днів лежить поверх (відступ — у .cal-bd)
-    fit(); addEventListener('resize', fit); S.calFit = fit;
+      wrap.style.maxHeight = Math.max(280, end - (wrap.getBoundingClientRect().top + scrollY) - (innerWidth < 600 ? 0 : cdh + 14)) + 'px'; };   // телефон: сітка до самого меню, смужка днів лежить поверх (відступ — у .cal-bd)
+    fit(); addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit); S.calFit = fit;
+    [400, 1200].forEach((t) => setTimeout(fit, t));   // iPhone з іконки розтягує екран на повну висоту вже після відкриття
     const fsb = $('#c-fs', body), wb = $('#c-who', body); if (fsb) fsb.onclick = () => calFull(body, !S.calFull, true); if (wb) wb.onclick = () => who && who();
     const first = appts[0] ? kParts(appts[0].starts_at).min : S.day === today() ? kParts(new Date(nowMs())).min : s0 + 60;
     wrap.scrollTop = Math.max(0, y(first) - 60);
