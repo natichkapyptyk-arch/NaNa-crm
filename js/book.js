@@ -61,8 +61,16 @@ const Client = (() => {
     return out;
   }
   const masterServices = (mid) => [...(C.ms.get(mid) || new Map()).values()].filter((x) => C.svc.has(x.service_id));
+  // «Зняття …» саме по собі (без «+ манікюр»): записатись можна, але день через нього в картці майстра не вважаємо вільним
+  const isRemoval = (sid) => /^зняття(?!\s*\+)/i.test(C.svc.get(sid)?.name || '');
+  // послуги, за якими рахуємо вільні дні й ціну «від» у картці: основні, без «додатково» і без самого зняття (якщо є щось, крім нього)
+  function daySvc(mid, cat = '', sid = null) {
+    if (sid) return masterServices(mid).filter((x) => x.service_id === sid);
+    const l = masterServices(mid).filter((x) => !isAddon(x.service_id) && (!cat || C.svc.get(x.service_id).category === cat)), w = l.filter((x) => !isRemoval(x.service_id));
+    return w.length ? w : l;
+  }
   function nearDays(mid, n = 5, cat = '', sid = null) {   // sid — дні саме для цієї послуги (прийшли з «Наших робіт»)
-    const list = masterServices(mid).filter((x) => (sid ? x.service_id === sid : !isAddon(x.service_id) && (!cat || C.svc.get(x.service_id).category === cat)));   // «додатково» окремо не записують — день лише під них не вільний
+    const list = daySvc(mid, cat, sid);
     if (!list.length) return [];
     const dur = Math.min(...list.map((x) => x.dur)); const out = []; const t = today();
     for (let i = 0; i <= C.settings.max_days && out.length < n; i++) { const d = addDays(t, i); if (slots(mid, dur, d).length) out.push(d); }
@@ -150,12 +158,14 @@ const Client = (() => {
     const cats = `<div class="chips scroll mb cat-ch"><button class="chip ${!st.cat ? 'on' : ''}" data-cat="" title="Показати всіх майстрів">Усі</button>${C.cats.map((c) =>
       `<button class="chip ${st.cat === c ? 'on' : ''}" data-cat="${esc(c)}" title="Майстри, які роблять: ${esc(c.toLowerCase())}">${esc(c)}</button>`).join('')}</div>`;
     const cards = ms.map((m) => {
-      const list = masterServices(m.id).filter((x) => (st.want ? x.service_id === st.want : !isAddon(x.service_id) && (!st.cat || C.svc.get(x.service_id).category === st.cat)));
+      const list = daySvc(m.id, st.cat, st.want);
       const from = Math.min(...list.map((x) => +x.price)); let days = nearDays(m.id, 14, st.cat, st.want);
       // день вашого візиту — завжди серед днів (якщо в майстрині є вільний час) і виділений
       // «ваш візит» — лише в майстрині, до якої вже є послуга в кошику (у решти цей день — звичайний, якщо він вільний)
       const vd = visitDay(), mineV = vd && st.cart.some((x) => x.mid === m.id && dayOf(new Date(x.s).toISOString()) === vd);
       if (vd && !days.includes(vd) && slots(m.id, Math.min(...list.map((x) => x.dur)), vd).length) days = [...days.slice(0, 13), vd].sort();
+      // часу на роботу немає, але зняти ще встигнуть — так і пишемо
+      const rm = !days.length && !st.want && masterServices(m.id).filter((x) => isRemoval(x.service_id) && !isAddon(x.service_id) && (!st.cat || C.svc.get(x.service_id).category === st.cat)).some((x) => nearDays(m.id, 1, '', x.service_id).length);
       const cats = [...new Set(list.map((x) => C.svc.get(x.service_id).category))].join(' · ');
       return { free: days.length > 0, h: `<div class="m-card" data-m="${m.id}" title="Обрати майстра ${esc(m.first_name)} і подивитись послуги">
         ${avatar(m, 'l')}<div class="grow"><div class="nm">${esc(fullName(m))}</div><div class="rl">${esc(m.experience || cats)}</div>
@@ -163,7 +173,7 @@ const Client = (() => {
         <div class="from">${esc(cats)} · від ${money(from)}</div>
         ${arrows(`<div class="days">${days.length ? days.map((d) => d === vd && mineV ? `<span class="dchip visit" data-m="${m.id}" data-day="${d}" title="День вашого візиту: ${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))} — додати послугу на цей день"><span>ваш візит</span><b>${+d.slice(8)}</b></span>`
           : `<span class="dchip" data-m="${m.id}" data-day="${d}" title="Найближчий вільний день: ${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${esc(relDay(d).split(',')[0])}</span><b>${+d.slice(8)}</b></span>`).join('')
-          : '<span class="dchip none">Немає вільного часу</span>'}</div>`)}</div></div>` };
+          : `<span class="dchip none">${rm ? 'Є час лише на зняття' : 'Немає вільного часу'}</span>`}</div>`)}</div></div>` };
     }).sort((a, b) => b.free - a.free).map((x) => x.h).join('');   // спершу ті, до кого можна записатись; решта порядку — як у «Персоналі»
     const wantBar = st.want && C.svc.get(st.want) ? `<div class="want-bar">Хто робить «${esc(C.svc.get(st.want).name)}» <button class="chip" id="want-x" title="Показати всіх майстрів">✕ Усі майстри</button></div>` : '';
     return `${stepsBar()}<div class="st-title"><h2>${st.cart.length ? 'Додайте ще послугу' : 'Оберіть майстра'}</h2></div>${st.want ? wantBar : cats}
@@ -296,6 +306,7 @@ const Client = (() => {
   }
   /* ---------- «додатково» до основної послуги: одразу після неї, без перерви ---------- */
   const isAddon = (sid) => !!C.svc.get(sid)?.is_addon;
+  const addFits = (main, sid) => !isRemoval(main) || isRemoval(sid);   // до самого зняття дизайн чи кольорові війки не додають
   const addonsOf = (k) => st.cart.filter((x) => x.of === k).sort((a, b) => a.s - b.s);
   // чи вільний проміжок [a, b) у майстра: графік дня, чужі записи (з перервою), закритий час, інші послуги кошика
   function fits(mid, a, b, skipKeys = []) {
@@ -323,7 +334,7 @@ const Client = (() => {
     toast('Додано: ' + C.svc.get(sid).name); render();
   }
   // «додатково», які майстер робить у категорії основної послуги
-  const addonsFor = (p) => masterServices(p.mid).filter((x) => isAddon(x.service_id) && C.svc.get(x.service_id).category === C.svc.get(p.sid).category && !addonsOf(p.k).some((a) => a.sid === x.service_id));
+  const addonsFor = (p) => masterServices(p.mid).filter((x) => isAddon(x.service_id) && C.svc.get(x.service_id).category === C.svc.get(p.sid).category && addFits(p.sid, x.service_id) && !addonsOf(p.k).some((a) => a.sid === x.service_id));
   function goStep(s) { st.step = s; render(); scrollTo({ top: 0, behavior: 'smooth' }); }
   function bind() {
     const a = app(); bindArrows(a);
@@ -335,7 +346,7 @@ const Client = (() => {
     const wx = $('#want-x', a); if (wx) wx.onclick = () => { st.want = null; render(); };
     const pickSvc = (sid) => {
       if (isAddon(sid)) {   // «додатково» — до останньої основної послуги цього майстра в кошику
-        const main = st.cart.filter((x) => !x.of && x.mid === st.mid && C.svc.get(x.sid).category === C.svc.get(sid).category).sort((p, q) => q.s - p.s)[0];
+        const main = st.cart.filter((x) => !x.of && x.mid === st.mid && C.svc.get(x.sid).category === C.svc.get(sid).category && addFits(x.sid, sid)).sort((p, q) => q.s - p.s)[0];
         if (!main) return toast(`«${C.svc.get(sid).name}» — додаткова послуга. Спершу оберіть основну в розділі «${C.svc.get(sid).category}», а потім додайте цю одним дотиком`, 'bad', 6000);
         return addAddon(main.k, sid); }
       st.sid = sid; goStep('time'); };
