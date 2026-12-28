@@ -517,7 +517,7 @@ const Admin = (() => {
       $('#k-nudge-d', body).textContent = r.sent ? `записались після повідомлення · ${pct(r.booked, r.sent)}%` : 'повідомлень за період не було'; });
     $$('[data-k]', body).forEach((el) => { el.onclick = (e) => { const sp = e.target.closest('[data-src]'); if (sp && el.dataset.k === 'recs') return recSheet(sp.dataset.src); K[el.dataset.k](); }; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); K[el.dataset.k](); } }; });
   }
-  /* категорії витрат: список для вибору — тут. Нова категорія зберігається разом із першою витратою і далі є у списку в усіх (expUsed); прибрати її — змінити категорію в цих витратах.
+  /* категорії витрат: список для вибору — тут. Нова категорія зберігається разом із першою витратою і далі є у списку в усіх (expUsed); прибрати чи обʼєднати — «Перейменувати» у вікні категорії (expRename).
      Рахуємо за назвою без різниці між великими й малими літерами: «оренда» і «Оренда» — одна категорія */
   const EXP_CATS = ['Оренда', 'Комунальні та інтернет', 'Обладнання та ремонт', 'Реклама', 'Господарські (кава, вода, прибирання)', 'Друковані матеріали'];   // перелік Наталки, 28.12.2026
   const ctColors = ['#E4EA20', '#8E930C', '#4FB07A', '#5B8DD6', '#C9CE5E', '#E06A5A', '#A98BD4', '#E6A94F'];   // без темно-сірого — у темній темі зливався
@@ -525,11 +525,13 @@ const Admin = (() => {
   const expKey = (c) => String(c || '').trim().toLowerCase();
   const expAll = () => [...EXP_CATS, ...expUsed];
   const expName = (c) => expAll().find((x) => expKey(x) === expKey(c)) || String(c || '').trim();
-  function expKnow(l) {   // нові назви → у список; true — список змінився
-    const n = expUsed.length;
+  function expKnow(l) {   // нові назви → у список
     l.forEach((c) => { if (expKey(c) && !expAll().some((x) => expKey(x) === expKey(c))) expUsed.push(String(c).trim()); });
-    if (expUsed.length > n) expUsed.sort((a, b) => a.localeCompare(b, 'uk'));
-    return expUsed.length > n;
+    expUsed.sort((a, b) => a.localeCompare(b, 'uk'));
+  }
+  function expSet(l) {   // l — категорії всіх витрат
+    const u = []; l.forEach((c) => { const k = expKey(c); if (k && ![...EXP_CATS, ...u].some((x) => expKey(x) === k)) u.push(String(c).trim()); });
+    expUsed = u.sort((a, b) => a.localeCompare(b, 'uk'));
   }
   const expOpt = (l, v) => l.map((c) => `<option value="${esc(c)}"${c === v ? ' selected' : ''}>${esc(c)}</option>`).join('');
   const expOpts = (v) => `<option value="">Оберіть категорію</option>${expOpt(EXP_CATS, v)}${expUsed.length ? `<optgroup label="Додані категорії">${expOpt(expUsed, v)}</optgroup>` : ''}<option value="+"${v === '+' ? ' selected' : ''}>+ Додати нову категорію</option>`;
@@ -545,15 +547,49 @@ const Admin = (() => {
     return `<div class="m-row click" data-ex="${r.id}" title="Змінити або видалити витрату"><div class="grow"><div class="b sm">${cat ? esc(expName(r.category)) : d}</div><div class="xs mut ell">${cat ? d + (n ? ' · ' + n : '') : n || 'без коментаря'}</div></div><div class="r b">${money(r.amount)} <span class="mut" style="font-weight:500">✎</span></div></div>`; };
   // витрати однієї категорії за період (натиск на смужку)
   function expCatSheet(key, per, done) {
-    const s = sheet({ title: esc(expName(key)), body: '<div class="spin"></div>', foot: '<button class="btn" data-x2 title="Закрити вікно">Закрити</button>' }), el = $('.sh-b', s.el);
+    const s = sheet({ title: esc(expName(key)), body: '<div class="spin"></div>', foot: '<button class="btn" data-rn title="Змінити назву категорії в усіх її витратах">✎ Перейменувати</button><button class="btn" data-x2 title="Закрити вікно">Закрити</button>' }), el = $('.sh-b', s.el);
     $('[data-x2]', s.el).onclick = s.close;
+    $('[data-rn]', s.el).onclick = () => expRename(key, (k) => { key = k; load(); done(); });
     const load = async () => { try {
       const l = (await expLoad(per)).filter((r) => expKey(r.category) === key);
-      if (l.length) $('.sh-h h2', s.el).textContent = expName(l[0].category);
+      $('.sh-h h2', s.el).textContent = expName(l.length ? l[0].category : key);
       el.innerHTML = `<h3 style="margin-top:0">Разом (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.map((r) => expRow(r, false)).join('') + (l.length ? '<div class="hint">Натисніть на витрату, щоб виправити або видалити її.</div>' : '<div class="mut sm">За цей період витрат у цій категорії немає</div>'));
       $$('[data-ex]', el).forEach((n) => (n.onclick = () => expenseSheet(() => { load(); done(); }, per, l.find((r) => r.id === n.dataset.ex))));
     } catch (e) { el.innerHTML = `<div class="mut sm">Список не завантажився: ${esc(errMsg(e))}</div>`; } };
     load();
+  }
+  // перейменувати категорію одразу в усіх витратах (за весь час); якщо така назва вже є — витрати переходять до неї. Назви з EXP_CATS лишаються у списку вибору
+  function expRename(key, after) {
+    const s = sheet({ title: 'Перейменувати категорію', body: '<div class="spin"></div>', foot: '<button class="btn" data-x2 title="Закрити без змін">Скасувати</button><button class="btn pri hide" id="er-ok" title="Змінити назву в усіх витратах цієї категорії">Перейменувати</button>' });
+    const el = $('.sh-b', s.el), ok = $('#er-ok', s.el);
+    $('[data-x2]', s.el).onclick = s.close;
+    (async () => { try {
+      const all = await qAll(() => sb.from('expenses').select('id,category,amount').order('id')); expSet(all.map((r) => r.category));
+      const mine = all.filter((r) => expKey(r.category) === key), old = expName(key), n = mine.length, main = EXP_CATS.includes(old), cnt = `${n} ${plural(n, 'витрата', 'витрати', 'витрат')}`;
+      if (!n) { el.innerHTML = '<div class="mut sm">Витрат у цій категорії вже немає.</div>'; return; }
+      const near = EXP_CATS.find((c) => c !== old && expKey(c).startsWith(key + ' ')) || '';   // «Комунальні» → одразу пропонуємо «Комунальні та інтернет»
+      const rest = (l) => l.filter((c) => c !== old);
+      el.innerHTML = `<div>Зараз: <b>${esc(old)}</b> <span class="mut">· ${cnt} на ${money(mine.reduce((t, r) => t + +r.amount, 0))} за весь час</span></div>
+        <label class="lb" for="er-c">Нова назва</label><select class="inp" id="er-c" title="Оберіть категорію зі списку або впишіть свою назву"><option value="">Оберіть назву</option><option value="+">✎ Вписати свою назву</option>${expOpt(rest(EXP_CATS), near)}${rest(expUsed).length ? `<optgroup label="Додані категорії">${expOpt(rest(expUsed), near)}</optgroup>` : ''}</select>
+        <input class="inp hide" id="er-n" maxlength="40" value="${esc(old)}" aria-label="Нова назва категорії" style="margin-top:8px"><div class="hint" id="er-h"></div>`;
+      const c = $('#er-c', el), nm = $('#er-n', el);
+      const to = () => { if (c.value !== '+') return c.value; const v = nm.value.trim(); return expKey(v) === key && !main ? v : expName(v); };   // та сама назва іншими літерами («матеріали» → «Матеріали») — теж зміна
+      const draw = () => { const t = to(), has = t && expKey(t) !== key && expAll().includes(t);
+        $('#er-h', el).textContent = !t || t === old ? 'Назва зміниться в усіх витратах цієї категорії, також за минулі місяці.'
+          : has ? `Витрати (${n}) перейдуть у категорію «${t}», суми складуться. Розділити їх потім можна буде лише вручну, по одній.${main ? ` «${old}» лишиться у списку: це основна категорія.` : ''}`
+          : `Назва зміниться в усіх витратах цієї категорії, також за минулі місяці.${main ? ` «${old}» теж лишиться у списку: це основна категорія.` : ''}`; };
+      c.onchange = () => { const on = c.value === '+'; nm.classList.toggle('hide', !on); if (on) { nm.focus(); nm.select(); } draw(); }; nm.oninput = draw; draw();
+      nm.onkeydown = (e) => { if (e.key === 'Enter') ok.click(); };
+      ok.classList.remove('hide');
+      ok.onclick = (e) => busy(e.currentTarget, async () => {
+        const t = to(), raw = [...new Set(mine.map((r) => r.category))].filter((x) => x !== t);
+        if (!t) return toast(c.value === '+' ? 'Впишіть нову назву' : 'Оберіть нову назву', 'bad');
+        if (!raw.length) return toast('Це та сама назва', 'bad');
+        for (const x of raw) { const { error } = await sb.from('expenses').update({ category: t }).eq('category', x); if (error) return toast(errMsg(error), 'bad', 5000); }
+        expSet([...all.filter((r) => expKey(r.category) !== key).map((r) => r.category), t]);
+        s.close(); toast(`«${old}» → «${t}» · ${cnt}`, 'ok', 5000); after(expKey(t));
+      });
+    } catch (e) { el.innerHTML = `<div class="mut sm">Не завантажилось: ${esc(errMsg(e))}</div>`; } })();
   }
   // per = { from, to, label } — вікно з плитки «Витрати»: форма + список витрат періоду, після збереження лишається відкритим (можна внести кілька підряд)
   // x — наявна витрата (натиск у списку): те саме вікно, але «Змінити витрату» з кнопкою «Видалити»
@@ -569,10 +605,12 @@ const Admin = (() => {
     const own = () => { const on = f('c').value === '+'; ['cx', 'ch'].forEach((i) => f(i).classList.toggle('hide', !on)); f('cn').style.visibility = on ? 'hidden' : ''; if (!on) f('cx').value = ''; return on; };   // «Нова категорія» → поле для назви
     f('c').onchange = () => { if (own()) f('cx').focus(); };
     f('cn').onclick = () => { f('c').value = '+'; own(); f('cx').focus(); };
-    qAll(() => sb.from('expenses').select('category').order('id')).then((l) => { if (expKnow(l.map((r) => r.category))) f('c').innerHTML = expOpts(f('c').value); }).catch(() => {});   // не завантажилось — лишається основний список
-    const list = async () => { const el = $('#e-l', s.el); if (!el) return;
+    let cq = 0; const cats = () => { const q = ++cq; qAll(() => sb.from('expenses').select('category').order('id')).then((l) => { if (q !== cq) return; expSet(l.map((r) => r.category));
+      if ($$('optgroup option', f('c')).map((o) => o.value).join('|') !== expUsed.join('|')) f('c').innerHTML = expOpts(f('c').value); }).catch(() => {}); };   // не завантажилось — лишається той список, що є
+    if (!lst) cats();
+    const list = async () => { const el = $('#e-l', s.el); if (!el) return; cats();
       try { const l = await expLoad(per);
-        el.innerHTML = `<h3>Внесено (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.length ? `${expBars(l)}<div class="sm mut b" style="margin:16px 0 2px">Усі витрати</div>` : '') + (l.map((r) => expRow(r)).join('') + (l.length ? '<div class="hint">Натисніть на категорію, щоб побачити лише її витрати, або на витрату, щоб виправити чи видалити її.</div>' : '<div class="mut sm">За цей період витрат не внесено</div>'));
+        el.innerHTML = `<h3>Внесено (${esc(per.label)}): ${money(l.reduce((t, r) => t + +r.amount, 0))}</h3>` + (l.length ? `${expBars(l)}<div class="sm mut b" style="margin:16px 0 2px">Усі витрати</div>` : '') + (l.map((r) => expRow(r)).join('') + (l.length ? '<div class="hint">Натисніть на категорію, щоб побачити її витрати або перейменувати її. Натисніть на витрату, щоб виправити або видалити її.</div>' : '<div class="mut sm">За цей період витрат не внесено</div>'));
         $$('[data-xc]', el).forEach((n) => (n.onclick = () => expCatSheet(n.dataset.xc, per, () => { list(); done(); })));
         $$('[data-ex]', el).forEach((n) => (n.onclick = () => expenseSheet(() => { list(); done(); }, per, l.find((r) => r.id === n.dataset.ex))));
       } catch (e) { el.innerHTML = `<div class="mut sm">Список не завантажився: ${esc(errMsg(e))}</div>`; } };
