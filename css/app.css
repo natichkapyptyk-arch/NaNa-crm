@@ -843,3 +843,14 @@ body:has(.lbx) #toasts{bottom:auto;top:max(64px,calc(env(safe-area-inset-top) + 
 .hd-mv .cal-hg .cal-head:not(.hd-drg),.hd-mv .cal-col:not(.hd-drg){transition:transform .16s ease}
 .cal-hg .cal-head.hd-drg{position:relative;z-index:8;background:var(--yels);box-shadow:0 0 0 2px var(--yel) inset}
 .cal-col.hd-drg{z-index:5;background:var(--card);box-shadow:0 0 0 2px var(--yel),0 10px 28px rgba(0,0,0,.35)}
+/* натиск на сітку календаря: вибір чверті години (як в EasyWeek) */
+.ov.tmq{padding:0 12px calc(10px + env(safe-area-inset-bottom))}
+.tmq .sheet{background:none;border:0;border-radius:0;max-width:460px;max-height:none;pointer-events:none}
+.tmq .sheet>*{pointer-events:auto} .tmq .grab,.tmq .sh-h .btn{display:none}
+.tmq .sh-h{background:var(--card);border-radius:16px 16px 0 0;padding:13px 16px;border:1px solid var(--line);border-bottom-color:var(--sep)} .tmq .sh-h h2{font-size:14.5px;font-weight:600;text-align:center;color:var(--mut)}
+.tmq .sh-b{padding:0;flex:none;background:var(--card);border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;overflow:hidden}
+.tmq-r{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:54px;padding:0 18px;border:0;border-top:1px solid var(--sep);background:none;color:var(--ink);font:inherit;font-size:17px;font-weight:600;text-align:left;cursor:pointer}
+.tmq-r:first-child{border-top:0} .tmq-r:active{background:var(--yels)} .tmq-r:disabled{color:var(--mut);cursor:default;background:none} .tmq-r small{font-size:13px;font-weight:600}
+.tmq .sheet .sh-f{background:none;border:0;padding:10px 0 0} .tmq .sheet .sh-f .btn{flex:1;min-height:52px;border-radius:16px;font-size:16px}
+@media (hover:hover){.tmq-r:not(:disabled):hover{background:var(--yels)}}
+@media (min-width:760px){.ov.tmq{padding:0;background:rgba(32,32,30,.28);backdrop-filter:none} .tmq .sheet{width:230px;filter:drop-shadow(0 10px 28px rgba(0,0,0,.28))} .tmq-r{min-height:44px;font-size:16px} .tmq .sheet .sh-f{padding-top:8px} .tmq .sheet .sh-f .btn{min-height:44px;font-size:15px}}

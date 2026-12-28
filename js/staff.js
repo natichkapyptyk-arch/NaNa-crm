@@ -469,12 +469,30 @@ const Staff = (() => {
     wrap.scrollTop = Math.max(0, y(first) - 60);
     $$('.cal-col', body).forEach((c) => (c.onclick = (e) => {
       if (e.target.closest('.ap,.blk')) return;
-      const r = c.getBoundingClientRect(); let m = s0 + (e.clientY - r.top) / PX; m = Math.floor(m / S.settings.step_min) * S.settings.step_min;
-      newAppt({ mid: c.dataset.col, day: S.day, min: m });
+      const r = c.getBoundingClientRect(), m = Math.max(s0, Math.min(s1 - 1, s0 + (e.clientY - r.top) / PX));
+      hourSheet({ mid: c.dataset.col, m, dd, x: e.clientX, y: e.clientY }, (min) => newAppt({ mid: c.dataset.col, day: S.day, min }));
     }));
     bindDay(body, dd);
     gridDrag(body, { s0, s1, PX, G });
     if (n > 1 && ord) headDrag(body, ord);
+  }
+
+  /* ---- натиск на вільне місце сітки: чверті цієї години (як в EasyWeek), далі — «Новий запис» з обраним часом ---- */
+  function hourSheet({ mid, m, dd, x, y }, onPick) {
+    const h = Math.floor(m / 60) * 60, near = Math.floor(m / 15) * 15, base = kDate(S.day, 720).getTime() - 720 * 6e4;
+    const bz = [...dd.appts.filter((a) => a.staff_id === mid && ['booked', 'done'].includes(a.status)), ...dd.blocks.filter((b) => b.staff_id === mid)].map((v) => [Date.parse(v.starts_at), Date.parse(v.ends_at)]);
+    const taken = (t) => bz.some(([a, b]) => a <= base + t * 6e4 && b > base + t * 6e4), date = fmtDay(S.day, { day: 'numeric', month: 'short', year: 'numeric' }).replace('.', '');
+    const s = sheet({ title: `${date} · ${esc(byId(mid)?.first_name || '')}`,
+      body: [0, 15, 30, 45].map((k) => h + k).map((t) => (taken(t) ? `<button type="button" class="tmq-r" disabled><span>${toHM(t)}</span><small>зайнято</small></button>`
+        : `<button type="button" class="tmq-r" data-tq="${t}" title="Новий запис на ${toHM(t)}"${t === near ? ' autofocus' : ''}><span>${toHM(t)}</span></button>`)).join(''),
+      foot: '<button type="button" class="btn" data-c title="Закрити без запису">Закрити</button>' });
+    s.ov.classList.add('tmq');
+    if (innerWidth >= 760) {   // компʼютер і планшет — невелике віконце біля місця натискання
+      const w = s.el.offsetWidth, eh = s.el.offsetHeight; s.el.style.position = 'absolute';
+      s.el.style.left = Math.max(12, Math.min(innerWidth - w - 12, x - w / 2)) + 'px'; s.el.style.top = Math.max(12, Math.min(innerHeight - eh - 12, y - 24)) + 'px';
+    }
+    $('[data-c]', s.el).onclick = () => s.close();
+    $$('[data-tq]', s.el).forEach((b) => (b.onclick = () => { s.close(); onPick(+b.dataset.tq); }));
   }
 
   /* ---- переставити стовпчик майстрині: за імʼя вгорі — мишкою одразу, пальцем затиснути ~0,4 с і тягнути вбік ---- */
@@ -1267,7 +1285,7 @@ const Staff = (() => {
         $('#na-t', el).innerHTML = `${k ? `<div style="margin-bottom:6px">${keepSw('na-k', on)}</div>` : ''}<div class="hint" style="margin:0">${on ? `Візит лишається <b>${k.t}</b>, нова послуга запишеться в межах цього часу.`
           : `Одразу після попередньої послуги, без перерви: <b>${toHM(st.min)}${st.dur ? '–' + toHM(st.min + st.dur) : ''}</b>`}</div>`;
         const kb = $('#na-k', el); if (kb) kb.onchange = () => { st.keep = kb.checked; drawTime(); }; return; }
-      if (!st.mid || !st.dur) { $('#na-t', el).innerHTML = '<div class="hint">Спершу оберіть майстра й послугу</div>'; return; }
+      if (!st.mid || !st.dur) { $('#na-t', el).innerHTML = `<div class="hint">${st.min != null ? `Обрано <b>${toHM(st.min)}</b>. Тепер оберіть ${st.mid ? '' : 'майстра й '}послугу` : 'Спершу оберіть майстра й послугу'}</div>`; return; }
       timePicker($('#na-t', el), { mid: st.mid, dur: st.dur, day: st.day, min: st.min, onPick: (m) => { st.min = m; chainFrom(0); } }); };
     msel.onchange = () => { st.mid = msel.value || null; fillSvc(); };
     ssel.onchange = pickSvc;
