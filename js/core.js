@@ -471,12 +471,20 @@ const verOf = (t) => +((/js\/core\.js\?v=(\d+)/.exec(t || '') || [])[1] || 0);
 const MY_VER = verOf(document.querySelector('script[src*="js/core.js"]')?.getAttribute('src'));
 let updAt = 0, updHide = { v: 0, till: 0 };
 const updSeen = async () => { const r = await fetch(location.pathname, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return verOf(await r.text()); };   // версія, яка зараз на сайті
+// щойно викладену версію сайт кілька десятків секунд роздає впереміш зі старими файлами: якщо номеру менше пів години, показуємо смужку через 75 с після того, як уперше його побачили
+let updNew = { v: 0, at: 0 };
+function updFresh(v) {
+  const t = String(v), age = nowMs() - kDate(`${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}`, +t.slice(8, 10) * 60 + +t.slice(10, 12)).getTime();
+  if (t.length !== 12 || !(age < 18e5)) return false;
+  if (updNew.v !== v) { updNew = { v, at: Date.now() }; setTimeout(() => updCheck(true), 75e3); }
+  return Date.now() - updNew.at < 7e4;
+}
 async function updCheck(again) {
   if (!MY_VER || document.hidden || !document.getElementById('st-main') || document.querySelector('.upd') || (again !== true && Date.now() - updAt < 15e3)) return;
   updAt = Date.now(); let v = 0;
   try { v = await updSeen(); }
   catch (e) { if (again !== true) setTimeout(() => updCheck(true), 5000); return; }   // телефон щойно прокинувся, інтернету ще немає — спробуємо ще раз
-  if (v > MY_VER && !(updHide.v === v && Date.now() < updHide.till) && !document.querySelector('.upd')) updBar(v);
+  if (v > MY_VER && !updFresh(v) && !(updHide.v === v && Date.now() < updHide.till) && !document.querySelector('.upd')) updBar(v);
 }
 function updBar(v) {
   const el = document.createElement('div'); el.className = 'upd'; el.setAttribute('role', 'status');
