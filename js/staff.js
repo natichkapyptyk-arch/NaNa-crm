@@ -143,7 +143,7 @@ const Staff = (() => {
       const vx = $('#va-x'); if (vx) vx.onclick = exitViewAs;
       $('#st-bell').onclick = (e) => { e.stopPropagation(); notifPanel(); };
       $('#st-me').onclick = meMenu;
-      pollNotif(); clearInterval(S.poll); S.poll = setInterval(() => { pollNotif(); calWatch(); }, 30000);
+      pollNotif(); clearInterval(S.poll); S.poll = setInterval(() => { pollNotif(); dayRoll(); calWatch(); }, 30000);
     }
     const nav = NAV();
     document.body.classList.toggle('on-cal', page === 'cal'); document.body.classList.toggle('cal-g', page === 'cal' && S.calMode === 'grid');
@@ -205,6 +205,7 @@ const Staff = (() => {
     shell(p);
     const main = $('#st-main'); main.innerHTML = '<div class="spin"></div>';
     try { await pages[p](main, arg); } catch (e) { console.error(e); main.innerHTML = `<div class="card empty"><div class="big">😕</div>${esc(errMsg(e))}<div class="mt"><button class="btn" onclick="location.reload()" title="Перезавантажити сторінку">Оновити</button></div></div>`; }
+    if (!S.viewAs) showNews((who) => !who || (who === 'boss' ? isBoss() : isOwner()));
   }
 
   /* ================= сповіщення ================= */
@@ -406,9 +407,9 @@ const Staff = (() => {
     return () => { const b = g(); if (a.w && b.w) { b.w.scrollTop = t - b.w.dataset.o; b.xs.scrollLeft = b.hx.scrollLeft = l; } if (d && b.dy) b.dy.scrollLeft = d; if (a.ch && b.ch) b.ch.scrollLeft = c; scrollTo(0, y); };
   };
   // не чіпаємо календар, поки палець чи мишка на ньому, він гортається, відкрите вікно або вибір дати
-  let hold = 0, scrAt = 0, dateAt = 0, calT = 0, wakeAt = 0;
+  let hold = 0, scrAt = 0, dateAt = 0, calT = 0, wakeAt = 0, actAt = Date.now(), dayNow = today(), dayPend = null, rollT = 0;
   const calBusy = () => sheets.length > 0 || (hold && Date.now() - hold < 2e4) || Date.now() - scrAt < 1200 || document.body.classList.contains('cal-dragging') || (document.activeElement?.type === 'date' && Date.now() - dateAt < 6e4);
-  ['touchstart', 'mousedown'].forEach((t) => document.addEventListener(t, (e) => { hold = Date.now(); if (e.target?.type === 'date') dateAt = hold; }, { capture: true, passive: true }));
+  ['touchstart', 'mousedown'].forEach((t) => document.addEventListener(t, (e) => { hold = actAt = Date.now(); if (e.target?.type === 'date') dateAt = hold; }, { capture: true, passive: true }));
   ['touchend', 'touchcancel', 'mouseup'].forEach((t) => document.addEventListener(t, (e) => { if (!e.touches?.length) hold = 0; }, { capture: true, passive: true }));
   document.addEventListener('scroll', () => (scrAt = Date.now()), { capture: true, passive: true });
   async function calWatch(again) {
@@ -426,7 +427,21 @@ const Staff = (() => {
     const old = S.calMap; await pCal(main, day, dd);
     dd.appts.filter((a) => old[a.id] !== S.calMap[a.id]).forEach((a) => $$(`[data-ap="${a.id}"]`, main).forEach((x) => (x.closest('.ap,.ap-row') || x).classList.add('fresh')));   // нове й змінене коротко підсвічуємо
   }
-  const wake = () => { if (document.hidden || !S.me || !$('#st-main') || Date.now() - wakeAt < 3000) return; wakeAt = Date.now(); pollNotif(); calWatch(); };
+  /* програма лишилась відкритою на ніч: настав новий день — календар переходить на сьогодні. Якщо був відкритий не «сьогодні», а інший день, —
+     лише коли програмою не користувались 3 години (щоб не забрати день, з яким саме працюють) */
+  async function dayRoll() {
+    clearTimeout(rollT); const t = today(), again = (ms) => { rollT = setTimeout(dayRoll, ms); };
+    if (t !== dayNow) { dayPend = { d: S.day, was: S.day === dayNow }; dayNow = t; }
+    if (!dayPend || document.hidden || !S.me) return;
+    if (S.day !== dayPend.d) { dayPend = null; return; }   // день уже перемкнули самі
+    if (!dayPend.was && Date.now() - actAt < 108e5) return;
+    if (!$('#st-main') || !document.body.classList.contains('on-cal')) { dayPend = null; S.day = t; return; }   // відкрито інший розділ — календар потім відкриється на сьогодні
+    if (!$('#c-body') || calBusy()) return again(2000);
+    try { await daySigNow(t); } catch (e) { return again(5000); }   // телефон щойно прокинувся, інтернету ще немає
+    if (!dayPend || S.day !== dayPend.d || !$('#c-body')) return; if (calBusy()) return again(2000);
+    dayPend = null; toast(`Новий день: показую сьогодні, ${fmtDay(t, { day: 'numeric', month: 'long' })}`); go('#/staff/cal/' + t);
+  }
+  const wake = () => { if (document.hidden || !S.me || !$('#st-main') || Math.abs(Date.now() - wakeAt) < 3000) return; wakeAt = Date.now(); pollNotif(); dayRoll(); calWatch(); };
   document.addEventListener('visibilitychange', wake); ['pageshow', 'online'].forEach((t) => addEventListener(t, wake));
   // телефон: кого показати в календарі — усіх чи одного майстра, скасовані записи; тут же підсумок дня
   function calFilter(main, ms, perM, sum, ord) {

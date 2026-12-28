@@ -503,7 +503,26 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updCheck(); });
 ['pageshow', 'focus', 'online'].forEach((t) => window.addEventListener(t, () => updCheck()));
 setInterval(updCheck, 12e4);
-try { const u = +sessionStorage.getItem('nana_upd'); sessionStorage.removeItem('nana_upd'); if (u && MY_VER >= u) setTimeout(() => toast('Програму оновлено'), 1200); } catch (e) { /* */ }
+/* «Що нового» — один раз після оновлення (або коли програму закрили й відкрили вже новою).
+   Новий рядок додавати лише про те, що люди помітять: [версія з index.html, текст, кому]. Кому: нічого — усім, 'boss' — власницям і адміну, 'owner' — лише власницям.
+   Файл відкритий для всіх в інтернеті: без сум, імен клієнтів і внутрішніх домовленостей */
+const NEWS = [
+  [202612281510, 'Стовпчики в календарі можна міняти місцями: затисніть імʼя вгорі сітки й потягніть убік.'],
+  [202612281655, 'Натисніть на вільне місце в сітці, і зʼявиться вибір часу по 15 хвилин.'],
+  [202612281659, 'Коли виходить оновлення, внизу зʼявляється смужка з кнопкою «Оновити». Закривати програму більше не треба.'],
+  [202612281705, 'Нові, перенесені й скасовані записи зʼявляються в календарі самі.'],
+  [202612281717, 'Зранку календар сам показує сьогоднішній день.'],
+];
+let updDone = false; try { const u = +sessionStorage.getItem('nana_upd'); sessionStorage.removeItem('nana_upd'); updDone = !!u && MY_VER >= u; } catch (e) { /* */ }
+// з якої версії показувати: з останньої баченої на цьому пристрої; хто щойно входить уперше — старих новин не бачить
+let newsFrom = (() => { const v = +ls.get('ver', 0); if (v) return v; try { return Object.keys(localStorage).some((k) => /^sb-.+-auth-token$/.test(k)) ? 202612281500 : MY_VER; } catch (e) { return MY_VER; } })();
+function showNews(can = () => true) {   // викликає Staff.open, коли сторінку вже видно
+  if (!newsFrom || !MY_VER || sheets.length) return;
+  const l = NEWS.filter(([v, , who]) => v > newsFrom && v <= MY_VER && can(who)).map((x) => x[1]).reverse(); newsFrom = 0; ls.set('ver', MY_VER);
+  if (!l.length) { if (updDone) toast('Програму оновлено'); return; }
+  const s = sheet({ title: 'Що нового', body: `<ul class="news">${l.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`, foot: '<button type="button" class="btn pri" data-ok title="Закрити">Зрозуміло</button>' });
+  $('[data-ok]', s.el).onclick = () => s.close();
+}
 // попередня сторінка — щоб кнопка «назад» у картці вела туди, звідки прийшли (календар, персонал…)
 let curHash = location.hash, prevHash = ''; let firstRoute = true;
 function go(h) { if (location.hash === h) route(); else location.hash = h; }
