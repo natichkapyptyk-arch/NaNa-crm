@@ -861,3 +861,7 @@ body:not(:has(#st-main)) .upd{display:none}
 @media (max-width:899px){.upd{left:8px;right:8px;bottom:calc(66px + var(--tb));max-width:440px;margin:0 auto}}
 @media (max-width:599px){.on-cal .upd{right:68px;bottom:calc(118px + var(--tb));margin:0;padding-left:12px;gap:4px}}
 @media print{.upd{display:none}}
+/* запис, що зʼявився або змінився сам, поки календар відкритий, — коротко блимає */
+@keyframes apFresh{50%{box-shadow:0 0 0 4px var(--yel),0 6px 22px rgba(30,30,28,.25)}}
+.cal-col .ap.fresh,.cal-list .ap-row.fresh{animation:apFresh 1.2s ease-in-out 4}
+@media (prefers-reduced-motion:reduce){.cal-col .ap.fresh,.cal-list .ap-row.fresh{animation:none}}

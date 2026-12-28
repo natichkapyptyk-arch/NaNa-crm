@@ -143,7 +143,7 @@ const Staff = (() => {
       const vx = $('#va-x'); if (vx) vx.onclick = exitViewAs;
       $('#st-bell').onclick = (e) => { e.stopPropagation(); notifPanel(); };
       $('#st-me').onclick = meMenu;
-      pollNotif(); clearInterval(S.poll); S.poll = setInterval(pollNotif, 30000);
+      pollNotif(); clearInterval(S.poll); S.poll = setInterval(() => { pollNotif(); calWatch(); }, 30000);
     }
     const nav = NAV();
     document.body.classList.toggle('on-cal', page === 'cal'); document.body.classList.toggle('cal-g', page === 'cal' && S.calMode === 'grid');
@@ -288,7 +288,7 @@ const Staff = (() => {
   }
 
   /* ================= календар ================= */
-  async function pCal(main, arg) {
+  async function pCal(main, arg, ready = null) {   // ready — уже завантажені дані дня (calWatch): перемальовуємо на місці, не гублячи прокрутку
     S.day = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : S.day || today();
     // порядок стовпчиків: за замовчуванням своя перша, решта — як у «Персоналі»; кожна може переставити під себе (зберігається на цьому пристрої)
     const base = masters(), ms = [...base], ordKey = 'calOrd.' + S.me.id, usual = [...base].sort((x, y) => (y.id === S.me.id) - (x.id === S.me.id)).map((m) => m.id).join();
@@ -302,7 +302,10 @@ const Staff = (() => {
       $('#c-ord0', main)?.classList.toggle('hide', !ord.custom()); } };
     if (!S.calSel) S.calSel = 'all';   // кожен (і майстриня) одразу бачить записи всіх майстрів; свій стовпчик — фільтром угорі
     const shown = S.calSel === 'all' ? ms : ms.filter((m) => m.id === S.calSel);
-    const dd = await dayData(S.day, shown.map((m) => m.id));
+    const tick = S.calTick = (S.calTick || 0) + 1, dd = ready || await dayData(S.day, shown.map((m) => m.id));
+    if (tick !== S.calTick || !main.isConnected || !document.body.classList.contains('on-cal')) return;   // поки вантажилось, відкрили інший день чи розділ
+    const back = ready ? calPos(main) : null; if (ready) hideTip();
+    S.calSig = daySig(S.day, dd); S.calMap = apMap(dd.appts); S.calDue = dd.appts.filter(isDue).length;
     const appts = dd.appts.filter((a) => shown.some((m) => m.id === a.staff_id) && (S.showCancel || a.status !== 'cancel'));
     const act = dd.appts.filter((a) => shown.some((m) => m.id === a.staff_id) && a.status !== 'cancel');
     const paid = act.reduce((s, a) => s + +(a.payments?.amount || 0), 0), plan = act.filter((a) => a.status !== 'noshow').reduce((s, a) => s + +a.price, 0);
@@ -381,7 +384,50 @@ const Staff = (() => {
     $('#c-block').onclick = () => blockSheet({ mid: S.calSel !== 'all' ? S.calSel : isBoss() ? null : S.me.id, day: S.day });
     $$('[data-sel]', main).forEach((b) => (b.onclick = () => { S.calSel = b.dataset.sel; pCal(main, S.day); }));
     $('#c-cn').onchange = (e) => { S.showCancel = e.target.checked; pCal(main, S.day); };
+    if (back) back();
   }
+  /* ---- записи в календарі оновлюються самі: коли повернулись у програму і раз на 30 с, поки календар на екрані.
+     Спершу легкий запит (номер, статус, час зміни); повні дані беремо й перемальовуємо, лише якщо щось змінилось ---- */
+  const apSig = (a) => [a.status, a.updated_at || a.starts_at, a.visits?.confirmed_at || '', (Array.isArray(a.payments) ? a.payments[0] : a.payments)?.amount ?? ''].join('|');
+  const apMap = (l) => Object.fromEntries(l.map((a) => [a.id, apSig(a)]));
+  const daySig = (day, d) => JSON.stringify([day, d.appts.map((a) => a.id + '|' + apSig(a)).sort(), d.blocks.map((b) => [b.id, b.staff_id, b.starts_at, b.ends_at, b.reason].join('|')).sort(), d.over.map((o) => [o.staff_id, o.is_off, o.start_time, o.end_time].join('|')).sort()]);
+  async function daySigNow(day) {
+    const from = kDate(day, 0).toISOString(), to = kDate(addDays(day, 1), 0).toISOString();
+    const [a, b, o] = await Promise.all([
+      sb.from('appointments').select('id,status,starts_at,updated_at,visits(confirmed_at),payments(amount)').gte('starts_at', from).lt('starts_at', to),
+      sb.from('blocks').select('id,staff_id,starts_at,ends_at,reason').lt('starts_at', to).gt('ends_at', from),
+      sb.from('day_overrides').select('staff_id,is_off,start_time,end_time').eq('day', day)]);
+    for (const x of [a, b, o]) if (x.error) throw x.error;
+    return daySig(day, { appts: a.data, blocks: b.data, over: o.data });
+  }
+  const calPos = (main) => {   // запамʼятати прокрутку сітки, смужки днів і сторінки; повертає функцію «поставити назад»
+    const g = () => ({ w: $('.cal-wrap', main), xs: $('.cal-xs', main), hx: $('.cal-hx', main), dy: $('#c-days', main), ch: $('.cal-chips', main) });
+    const a = g(), y = scrollY, t = a.w && a.w.scrollTop + +a.w.dataset.o, l = a.xs?.scrollLeft, d = a.dy?.scrollLeft, c = a.ch?.scrollLeft;
+    return () => { const b = g(); if (a.w && b.w) { b.w.scrollTop = t - b.w.dataset.o; b.xs.scrollLeft = b.hx.scrollLeft = l; } if (d && b.dy) b.dy.scrollLeft = d; if (a.ch && b.ch) b.ch.scrollLeft = c; scrollTo(0, y); };
+  };
+  // не чіпаємо календар, поки палець чи мишка на ньому, він гортається, відкрите вікно або вибір дати
+  let hold = 0, scrAt = 0, dateAt = 0, calT = 0, wakeAt = 0;
+  const calBusy = () => sheets.length > 0 || (hold && Date.now() - hold < 2e4) || Date.now() - scrAt < 1200 || document.body.classList.contains('cal-dragging') || (document.activeElement?.type === 'date' && Date.now() - dateAt < 6e4);
+  ['touchstart', 'mousedown'].forEach((t) => document.addEventListener(t, (e) => { hold = Date.now(); if (e.target?.type === 'date') dateAt = hold; }, { capture: true, passive: true }));
+  ['touchend', 'touchcancel', 'mouseup'].forEach((t) => document.addEventListener(t, (e) => { if (!e.touches?.length) hold = 0; }, { capture: true, passive: true }));
+  document.addEventListener('scroll', () => (scrAt = Date.now()), { capture: true, passive: true });
+  async function calWatch(again) {
+    clearTimeout(calT); const main = $('#st-main'), day = S.day, on = () => day === S.day && main?.isConnected && !!$('#c-body', main) && document.body.classList.contains('on-cal');
+    if (document.hidden || !S.me || !S.calSig || !on()) return;
+    const later = () => { calT = setTimeout(() => calWatch(again), 2000); };
+    if (calBusy()) return later();
+    let dd; try {
+      if (await daySigNow(day) === S.calSig && S.dayAppts.filter(isDue).length === S.calDue) return;
+      if (!on()) return;
+      dd = await dayData(day);
+      const miss = dd.appts.find((a) => !svcById(a.service_id)); if (miss && S.calMiss !== miss.service_id) { S.calMiss = miss.service_id; await loadAll(); }   // щойно додана послуга
+    } catch (e) { if (again !== true) calT = setTimeout(() => calWatch(true), 5000); return; }   // немає інтернету — лишаємо, що є
+    if (!on()) return; if (calBusy()) return later();
+    const old = S.calMap; await pCal(main, day, dd);
+    dd.appts.filter((a) => old[a.id] !== S.calMap[a.id]).forEach((a) => $$(`[data-ap="${a.id}"]`, main).forEach((x) => (x.closest('.ap,.ap-row') || x).classList.add('fresh')));   // нове й змінене коротко підсвічуємо
+  }
+  const wake = () => { if (document.hidden || !S.me || !$('#st-main') || Date.now() - wakeAt < 3000) return; wakeAt = Date.now(); pollNotif(); calWatch(); };
+  document.addEventListener('visibilitychange', wake); ['pageshow', 'online'].forEach((t) => addEventListener(t, wake));
   // телефон: кого показати в календарі — усіх чи одного майстра, скасовані записи; тут же підсумок дня
   function calFilter(main, ms, perM, sum, ord) {
     const row = (id, ic, n, k, up) => `<div class="list-row fl ${S.calSel === id ? 'on' : ''}" data-fs="${id}" title="Показати: ${esc(n)}">${ic}<div class="grow nm">${esc(n)}</div>${k ? `<span class="cal-cnt" title="Записів за день">${k}</span>` : ''}${ms.length < 2 ? '' : up ? `<button type="button" class="btn ico sm fl-up" data-up="${id}" title="Поставити стовпчик на місце лівіше" aria-label="Лівіше">↑</button>` : '<span class="fl-up"></span>'}<span class="fl-v">${S.calSel === id ? '✓' : ''}</span></div>`;
@@ -452,7 +498,7 @@ const Staff = (() => {
         <div class="cal-hx"><div class="cal-hg" style="grid-template-columns:${cols_t}">${shown.map((m) => canCard(m) ? `<a class="cal-head lnk" data-h="${m.id}" draggable="false" href="#/staff/team/${m.id}" title="Відкрити картку: ${esc(fullName(m))}${mvT}">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</a>` : `<div class="cal-head" data-h="${m.id}" title="${esc(fullName(m))}${mvT}">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</div>`).join('')}</div></div></div>
       <div class="cal-bd"><div class="cal-times" style="height:${H}px">${times}</div>
         <div class="cal-xs"><div class="cal-grid" style="grid-template-columns:${cols_t}">${cols}</div></div></div></div>`;
-    const wrap = $('.cal-wrap', body), xs = $('.cal-xs', body), hx = $('.cal-hx', body);
+    const wrap = $('.cal-wrap', body), xs = $('.cal-xs', body), hx = $('.cal-hx', body); wrap.dataset.o = s0 * PX;
     // шапка з іменами їде вбік разом зі стовпчиками (і навпаки — можна гортати за шапку)
     const sync = (from, to) => () => { if (Math.abs(to.scrollLeft - from.scrollLeft) > 0.5) to.scrollLeft = from.scrollLeft; };
     xs.addEventListener('scroll', sync(xs, hx), { passive: true }); hx.addEventListener('scroll', sync(hx, xs), { passive: true });
@@ -607,6 +653,7 @@ const Staff = (() => {
   const FS_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
   function calFull(body, on, user = false) {
     on = !!on; S.calFull = on; document.body.classList.toggle('cal-full', on);
+    if (!on) { const dy = $('#c-days'), c = dy && $('.cd.on', dy); if (c && !dy.scrollLeft) dy.scrollLeft = c.offsetLeft - (dy.clientWidth - c.offsetWidth) / 2; }   // смужка днів, перемальована під повним екраном, — знову на обраному дні
     calFullPos();
     const wrap = $('.cal-wrap', body), btn = $('#c-fs', body); if (!wrap) return;
     wrap.classList.toggle('full', on); if (on) wrap.style.maxHeight = '';   // на весь екран — до самого низу, без обмеження висоти
