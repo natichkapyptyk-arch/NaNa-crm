@@ -865,3 +865,4 @@ body:not(:has(#st-main)) .upd{display:none}
 @keyframes apFresh{50%{box-shadow:0 0 0 4px var(--yel),0 6px 22px rgba(30,30,28,.25)}}
 .cal-col .ap.fresh,.cal-list .ap-row.fresh{animation:apFresh 1.2s ease-in-out 4}
 @media (prefers-reduced-motion:reduce){.cal-col .ap.fresh,.cal-list .ap-row.fresh{animation:none}}
+.ver-ln{display:block;width:100%;border:0;background:none;padding:10px 8px;margin-top:4px;font:inherit;font-size:12.5px;line-height:1.4;color:var(--mut);text-align:center;cursor:pointer} .ver-ln u{white-space:nowrap} .st-nav .ver-ln{text-align:left;padding:8px 12px;font-size:12px}

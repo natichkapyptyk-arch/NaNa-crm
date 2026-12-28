@@ -152,7 +152,7 @@ const Staff = (() => {
       `<div class="sep"></div><a href="#/book" target="_blank" title="Відкрити сторінку онлайн-запису, яку бачать клієнти">${IC.globe.replace('width="14" height="14"', 'width="20" height="20"')}<span>Сторінка запису</span></a>
        <a href="javascript:void 0" id="nav-th" title="Світла або темна тема">${THEMES[themeNow()][0]}<span>Тема: ${THEMES[themeNow()][1].toLowerCase()}</span></a>
        ${isStandalone() ? '' : `<a href="javascript:void 0" id="nav-app" title="Встановити панель як застосунок на телефон або компʼютер">📲<span>На телефон</span></a>`}
-       <a href="javascript:void 0" id="nav-out" title="Вийти з програми на цьому пристрої">${IC.out}<span>Вийти</span></a>`;
+       <a href="javascript:void 0" id="nav-out" title="Вийти з програми на цьому пристрої">${IC.out}<span>Вийти</span></a>${verLine()}`;
     $('#nav-out').onclick = logout;
     const na = $('#nav-app'); if (na) na.onclick = () => installApp(true);
     $('#nav-th').onclick = () => themeSheet((t) => { $('#nav-th').innerHTML = `${THEMES[t][0]}<span>Тема: ${THEMES[t][1].toLowerCase()}</span>`; });
@@ -167,7 +167,7 @@ const Staff = (() => {
         `<a class="list-row" href="#/book" target="_blank" title="Сторінка, яку бачать клієнти"><span style="width:22px">${IC.globe}</span><div class="grow nm">Сторінка онлайн-запису</div></a>
          ${isStandalone() ? '' : `<div class="list-row" id="m-app" title="Іконка NaNa на екрані телефона — відкривається одразу календар"><span style="width:22px;text-align:center">📲</span><div class="grow nm">Встановити на телефон</div>${IC.fwd}</div>`}
          <div class="list-row" id="m-th" title="Світла або темна тема"><span style="width:22px;text-align:center">${THEMES[themeNow()][0]}</span><div class="grow nm">Тема: ${THEMES[themeNow()][1].toLowerCase()}</div></div>
-         <div class="list-row" id="m-out" title="Вийти з програми"><span style="width:22px">${IC.out}</span><div class="grow nm">Вийти</div></div>` });
+         <div class="list-row" id="m-out" title="Вийти з програми"><span style="width:22px">${IC.out}</span><div class="grow nm">Вийти</div></div>${verLine()}` });
       $$('a.list-row', s.el).forEach((a) => a.addEventListener('click', () => s.close())); paintTasks();
       const mm = $('#m-me', s.el); if (mm) mm.onclick = () => { s.close(); meMenu(); };
       const ma = $('#m-app', s.el); if (ma) ma.onclick = () => { s.close(); installApp(true); };

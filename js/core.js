@@ -470,10 +470,11 @@ function movedBar() {
 const verOf = (t) => +((/js\/core\.js\?v=(\d+)/.exec(t || '') || [])[1] || 0);
 const MY_VER = verOf(document.querySelector('script[src*="js/core.js"]')?.getAttribute('src'));
 let updAt = 0, updHide = { v: 0, till: 0 };
+const updSeen = async () => { const r = await fetch(location.pathname, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); return verOf(await r.text()); };   // версія, яка зараз на сайті
 async function updCheck(again) {
   if (!MY_VER || document.hidden || !document.getElementById('st-main') || document.querySelector('.upd') || (again !== true && Date.now() - updAt < 15e3)) return;
   updAt = Date.now(); let v = 0;
-  try { const r = await fetch(location.pathname, { cache: 'no-store' }); if (r.ok) v = verOf(await r.text()); }
+  try { v = await updSeen(); }
   catch (e) { if (again !== true) setTimeout(() => updCheck(true), 5000); return; }   // телефон щойно прокинувся, інтернету ще немає — спробуємо ще раз
   if (v > MY_VER && !(updHide.v === v && Date.now() < updHide.till) && !document.querySelector('.upd')) updBar(v);
 }
@@ -492,6 +493,13 @@ function updBar(v) {
   };
   document.body.appendChild(el);
 }
+// рядок «Версія 28.12, 17:05 · перевірити оновлення» — внизу меню; видно, чи програма найновіша
+const verLine = () => { const t = String(MY_VER); return t.length === 12 ? `<button type="button" class="ver-ln" data-ver title="Перевірити, чи є новіша версія програми">Версія ${t.slice(6, 8)}.${t.slice(4, 6)}, ${t.slice(8, 10)}:${t.slice(10)} · <u>перевірити оновлення</u></button>` : ''; };
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('[data-ver]'); if (!b || b.disabled) return; b.disabled = true;
+  try { const v = await updSeen(); if (v > MY_VER) { while (sheets.length) sheets[sheets.length - 1].close(); if (!document.querySelector('.upd')) updBar(v); } else toast('У вас найновіша версія програми'); }
+  catch (x) { toast('Не вдалося перевірити. Перевірте інтернет і спробуйте ще раз', 'bad'); } finally { b.disabled = false; }
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updCheck(); });
 ['pageshow', 'focus', 'online'].forEach((t) => window.addEventListener(t, () => updCheck()));
 setInterval(updCheck, 12e4);
