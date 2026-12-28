@@ -274,12 +274,13 @@ const Staff = (() => {
     const h = S.hours.find((x) => x.staff_id === mid && x.weekday === isoDow(day));
     return h ? [toMin(h.start_time), toMin(h.end_time)] : null;
   }
+  const STEP = 5;   // у програмі час точний до 5 хв (поставити одразу після візиту, що закінчився о 13:20); крок із налаштувань — лише для онлайн-запису
   function freeSlots(mid, dur, day, dd, ignoreId) {
     const hh = hoursFor(mid, day, dd.over); if (!hh) return [];
     const st = S.settings, buf = st.buffer_min * 6e4, base = kDate(day, 720).getTime() - 720 * 6e4, out = [];
     const ap = dd.appts.filter((a) => a.staff_id === mid && ['booked', 'done'].includes(a.status) && a.id !== ignoreId).map((a) => [Date.parse(a.starts_at), Date.parse(a.ends_at)]);
     const bl = dd.blocks.filter((b) => b.staff_id === mid).map((b) => [Date.parse(b.starts_at), Date.parse(b.ends_at)]);
-    for (let m = hh[0]; m + dur <= hh[1]; m += st.step_min) {
+    for (let m = hh[0]; m + dur <= hh[1]; m += STEP) {
       const a = base + m * 6e4, b = a + dur * 6e4;
       if (day === today() && a < nowMs()) continue;
       if (ap.some(([x, y]) => x < b + buf && y > a - buf) || bl.some(([x, y]) => x < b && y > a)) continue;
@@ -599,7 +600,7 @@ const Staff = (() => {
   function gridDrag(body, { s0, s1, PX, G }) {
     if (S.dragOff) S.dragOff();
     const wrap = $('.cal-wrap', body); if (!wrap) return;
-    const step = +S.settings.step_min || 15;
+    const step = STEP;
     let d = null, skipClick = false;
     const can = (g) => g.items.every((a) => a.status === 'booked') && (isBoss() || g.items[0].staff_id === S.me.id || g.items.every(madeByMe));
     const colAt = (x) => $$('.cal-col', body).find((c) => { const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right; });

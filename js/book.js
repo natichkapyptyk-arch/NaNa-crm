@@ -48,7 +48,7 @@ const Client = (() => {
     const ig = opt.ignore ?? -1, igK = st.cart[ig]?.k;
     const mine = st.cart.filter((x, i) => i !== ig && !(igK && x.of === igK)).map((x) => [x.s, x.e]).concat(opt.extra || []);
     const out = [], cand = [];
-    if (opt.at) cand.push(...opt.at); else for (let m = hh[0]; m + dur <= hh[1] && m <= last; m += step) cand.push(m);   // opt.at — перевірити лише ці хвилини
+    if (opt.at) cand.push(...opt.at); else { const q = step % 15 ? 5 : 15; for (let m = Math.ceil(hh[0] / q) * q; m + dur <= hh[1] && m <= last; m += step) cand.push(m); }   // opt.at — перевірити лише ці хвилини; крок 15/30/60 — завжди від рівної чверті (день з 10:20 → 10:30, 10:45…)
     for (const m of cand) {
       if (m < hh[0] || m + dur > hh[1] || m > last) continue;
       const a = base + m * 6e4, b = a + dur * 6e4;
