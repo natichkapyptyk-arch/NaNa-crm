@@ -1176,10 +1176,13 @@ const Staff = (() => {
   }
 
   /* ---------- вибір часу (спільне для нового запису й перенесення) ---------- */
+  // у списку — рівні чверті (Наталка, 28.12); точний час — у полі «Або свій час». Крім чвертей показуємо вже обраний час і віконце, куди послуга входить лише з «нерівного» часу
+  const quarters = (fs, min) => fs.filter((m, i) => { if (m % 15 === 0 || m === min) return true; if (fs[i - 1] === m - STEP) return false;
+    for (let k = i; fs[k] === m + (k - i) * STEP; k++) if (fs[k] % 15 === 0) return false; return true; });
   function timePicker(box, { mid, dur, day, min, ignoreId, onPick }) {
     box.innerHTML = '<div class="spin" style="margin:14px auto;width:24px;height:24px"></div>';
     return dayData(day).then((dd) => {
-      const fs = mid ? freeSlots(mid, dur, day, dd, ignoreId) : [];
+      const fs = mid ? quarters(freeSlots(mid, dur, day, dd, ignoreId), min) : [];
       const hh = mid ? hoursFor(mid, day, dd.over) : null;
       box.innerHTML = `${mid ? `<div class="hint" style="margin:0 0 8px">${hh ? `Майстер працює ${toHM(hh[0])}–${toHM(hh[1])}` : '⚠️ У майстра в цей день вихідний'} · вільних віконець: ${fs.length}</div>` : ''}
         ${fs.length ? `<div class="slots">${fs.map((m) => `<button type="button" class="slot ${m === min ? 'on' : ''}" data-t="${m}" title="Обрати ${toHM(m)}–${toHM(m + dur)}">${toHM(m)}</button>`).join('')}</div>` : ''}
