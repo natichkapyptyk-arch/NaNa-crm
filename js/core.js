@@ -465,6 +465,37 @@ function movedBar() {
   $('.x', el).onclick = () => { el.remove(); try { sessionStorage.setItem('nana_moved', '1'); } catch (e) { /* */ } };
   document.body.insertBefore(el, document.getElementById('app'));
 }
+/* «Доступне оновлення»: СРМ відкрита, а на сайті вже новіша версія (`?v=` в index.html) → смужка з кнопкою «Оновити».
+   Перевіряємо, коли повернулись у програму, і раз на 2 хв, поки вона на екрані. Клієнтам на сторінці запису не показуємо */
+const verOf = (t) => +((/js\/core\.js\?v=(\d+)/.exec(t || '') || [])[1] || 0);
+const MY_VER = verOf(document.querySelector('script[src*="js/core.js"]')?.getAttribute('src'));
+let updAt = 0, updHide = { v: 0, till: 0 };
+async function updCheck(again) {
+  if (!MY_VER || document.hidden || !document.getElementById('st-main') || document.querySelector('.upd') || (again !== true && Date.now() - updAt < 15e3)) return;
+  updAt = Date.now(); let v = 0;
+  try { const r = await fetch(location.pathname, { cache: 'no-store' }); if (r.ok) v = verOf(await r.text()); }
+  catch (e) { if (again !== true) setTimeout(() => updCheck(true), 5000); return; }   // телефон щойно прокинувся, інтернету ще немає — спробуємо ще раз
+  if (v > MY_VER && !(updHide.v === v && Date.now() < updHide.till) && !document.querySelector('.upd')) updBar(v);
+}
+function updBar(v) {
+  const el = document.createElement('div'); el.className = 'upd'; el.setAttribute('role', 'status');
+  el.innerHTML = `<b>Доступне оновлення</b><button type="button" class="btn sm" title="Завантажити нову версію програми — ви лишитесь на цій самій сторінці">Оновити</button><button type="button" class="x" aria-label="Пізніше" title="Нагадати за годину">✕</button>`;
+  $('.x', el).onclick = () => { updHide = { v, till: Date.now() + 36e5 }; el.remove(); };
+  const b = $('.btn', el); b.onclick = async () => {
+    const g = leaveGuard;
+    if (g && g.dirty()) { const a = await leaveBox(); if (a === 'stay' || (a === 'save' && !(await g.save()))) return; leaveGuard = null; }
+    b.disabled = true; b.textContent = 'Оновлюю…';
+    try { const r = await fetch(siteBase(), { cache: 'reload' }); if (!r.ok) throw new Error('HTTP ' + r.status); }
+    catch (e) { b.disabled = false; b.textContent = 'Оновити'; return toast('Не вдалося оновити. Перевірте інтернет і спробуйте ще раз', 'bad'); }
+    try { sessionStorage.setItem('nana_upd', v); } catch (e) { /* */ }
+    location.reload();
+  };
+  document.body.appendChild(el);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updCheck(); });
+['pageshow', 'focus', 'online'].forEach((t) => window.addEventListener(t, () => updCheck()));
+setInterval(updCheck, 12e4);
+try { const u = +sessionStorage.getItem('nana_upd'); sessionStorage.removeItem('nana_upd'); if (u && MY_VER >= u) setTimeout(() => toast('Програму оновлено'), 1200); } catch (e) { /* */ }
 // попередня сторінка — щоб кнопка «назад» у картці вела туди, звідки прийшли (календар, персонал…)
 let curHash = location.hash, prevHash = ''; let firstRoute = true;
 function go(h) { if (location.hash === h) route(); else location.hash = h; }
