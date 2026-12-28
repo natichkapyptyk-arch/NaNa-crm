@@ -275,10 +275,10 @@ const Staff = (() => {
     return h ? [toMin(h.start_time), toMin(h.end_time)] : null;
   }
   const STEP = 5;   // у програмі час точний до 5 хв (поставити одразу після візиту, що закінчився о 13:20); крок із налаштувань — лише для онлайн-запису
-  function freeSlots(mid, dur, day, dd, ignoreId) {
+  function freeSlots(mid, dur, day, dd, ignoreId) {   // ignoreId — запис (або кілька), який саме переносимо
     const hh = hoursFor(mid, day, dd.over); if (!hh) return [];
     const st = S.settings, buf = st.buffer_min * 6e4, base = kDate(day, 720).getTime() - 720 * 6e4, out = [];
-    const ap = dd.appts.filter((a) => a.staff_id === mid && ['booked', 'done'].includes(a.status) && a.id !== ignoreId).map((a) => [Date.parse(a.starts_at), Date.parse(a.ends_at)]);
+    const ap = dd.appts.filter((a) => a.staff_id === mid && ['booked', 'done'].includes(a.status) && ![].concat(ignoreId).includes(a.id)).map((a) => [Date.parse(a.starts_at), Date.parse(a.ends_at)]);
     const bl = dd.blocks.filter((b) => b.staff_id === mid).map((b) => [Date.parse(b.starts_at), Date.parse(b.ends_at)]);
     for (let m = hh[0]; m + dur <= hh[1]; m += STEP) {
       const a = base + m * 6e4, b = a + dur * 6e4;
@@ -645,12 +645,9 @@ const Staff = (() => {
       const ok = await confirmBox(`Перенести ${g.items.length > 1 ? 'візит' : 'запис'} на ${toHM(x.min)}${other ? ` до майстра ${byId(mid)?.first_name || ''}` : ''}?`,
         { ok: 'Перенести', sub: esc(`${a0.clients?.name || ''} · ${g.items.map((a) => svcById(a.service_id)?.name || '').join(', ')} · було ${fmtT(a0.starts_at)}${other ? ', ' + (byId(a0.staff_id)?.first_name || '') : ''}`) });
       if (!ok) return back();
-      for (const a of delta > 0 ? [...g.items].reverse() : g.items) {   // по черзі, щоб послуги візиту не «наїхали» одна на одну
-        const st = new Date(Date.parse(a.starts_at) + delta * 6e4), dur = Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / 6e4);
-        const r = await withForce((force) => sb.rpc('staff_move', { p_appt: a.id, p_staff: mid, p_start: st.toISOString(), p_dur: dur, p_force: force }));
-        if (r.cancelled) { back(); return refresh(); }
-        if (r.error) { toast(errMsg(r.error), 'bad', 5000); return refresh(); }
-      }
+      const r = await moveAll(g.items.map((a) => ({ a, s: Date.parse(a.starts_at) + delta * 6e4, dur: durA(a) })), mid, S.day);
+      if (r.cancelled) { back(); return refresh(); }
+      if (r.error) { toast(movErr(r), 'bad', 5000); return refresh(); }
       toast(g.items.length > 1 ? 'Візит перенесено' : 'Запис перенесено'); refresh();
     };
     $$('.cal-col .ap', body).forEach((el) => { const g = G[el.dataset.ap]; if (!g || !can(g)) return;
@@ -818,7 +815,8 @@ const Staff = (() => {
     $$('[data-act]', s.el).forEach((b) => (b.onclick = async () => {
       const act = b.dataset.act;
       if (act === 'done') return paySheet(a, () => { s.close(); refresh(); });
-      if (act === 'move') { s.close(); return moveSheet(a); }
+      if (act === 'move') { let ex; try { ex = await busy(b, () => extrasOf(a)); } catch (e) { return toast(errMsg(e), 'bad', 5000); }
+        if (!ex || !s.ov.isConnected) return; s.close(); return moveSheet(a, ex); }
       if (act === 'cancel') return cancelSheet(a, () => { s.close(); refresh(); });
       if (act === 'noshow' && !(await confirmBox('Клієнт не прийшов?', { ok: 'Так, не прийшов(ла)' }))) return;
       if (act === 'booked' && !(await confirmBox(a.status === 'done' ? 'Скасувати завершення й оплату?' : 'Відновити запис?', { ok: 'Так' }))) return;
@@ -1284,6 +1282,7 @@ const Staff = (() => {
       s.close(); toast(keep || r.kept ? 'Послугу змінено, час візиту той самий' : 'Послугу змінено'); done();
     });
   }
+  const askForce = (t) => confirmBox(t, { ok: 'Все одно записати', sub: 'Час поза графіком майстра або занадто близько до іншого запису.' });
   async function withForce(fn, keep) {   // якщо час поза графіком/зайнятий — запитати «все одно?»; keep: { t, run } — або лишити час візиту
     let { data, error } = await fn(false);
     if (error && /^CHECK:/.test(error.message) && keep) {
@@ -1293,30 +1292,63 @@ const Staff = (() => {
       return { data, error, kept: c === 'keep' };
     }
     if (error && /^CHECK:/.test(error.message)) {
-      if (!(await confirmBox(error.message.slice(6), { ok: 'Все одно записати', sub: 'Час поза графіком майстра або занадто близько до іншого запису.' }))) return { cancelled: true };
+      if (!(await askForce(error.message.slice(6)))) return { cancelled: true };
       ({ data, error } = await fn(true));
     }
     return { data, error };
   }
-  function moveSheet(a) {
-    const st = { mid: a.staff_id, day: dayOf(a.starts_at), min: kParts(a.starts_at).min, dur: Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / 6e4) };
-    const s = sheet({ title: 'Перенести запис', body: `<div class="sm mut mb">${esc(svcById(a.service_id)?.name)} · ${esc(a.clients?.name || '')} · зараз ${esc(relDay(st.day))}, ${fmtT(a.starts_at)}</div>
+  const durA = (a) => Math.round((Date.parse(a.ends_at) - Date.parse(a.starts_at)) / 6e4), movErr = (r) => (r.part ? 'Перенеслось не все, перевірте візит. ' : '') + errMsg(r.error);
+  // «додатково», що йде одразу після основної в тієї ж майстрині: переноситься разом з нею (те саме правило, що й client_move у «Моєму записі»)
+  async function extrasOf(a) {
+    const sv = svcById(a.service_id); if (!sv || sv.is_addon) return [];
+    const { data, error } = await sb.from('appointments').select('*').eq('visit_id', a.visit_id).eq('staff_id', a.staff_id).eq('status', 'booked').order('starts_at'); if (error) throw error;
+    const out = []; let e = Date.parse(a.ends_at);
+    for (const x of data.filter((y) => y.id !== a.id && svcById(y.service_id)?.is_addon && svcById(y.service_id).category === sv.category && Date.parse(y.starts_at) >= e)) {
+      if (Date.parse(x.starts_at) !== e || !(isBoss() || x.staff_id === S.me.id || madeByMe(x))) break; out.push(x); e = Date.parse(x.ends_at); }
+    return out;
+  }
+  // перенести послуги візиту разом: l — [{ a, s: новий початок (мс), dur }] по порядку. Весь проміжок перевіряємо наперед, щоб не перенести лише половину
+  async function moveAll(l, mid, day) {
+    let dd; try { dd = await dayData(day); } catch (error) { return { error }; }
+    const ids = l.map((x) => x.a.id), z = l[l.length - 1], end = (x) => x.s + x.dur * 6e4, base = kDate(day, 720).getTime() - 720 * 6e4, m0 = (l[0].s - base) / 6e4, m1 = (end(z) - base) / 6e4, hh = hoursFor(mid, day, dd.over);
+    const hit = (ys, gap = 0) => l.some((x) => ys.some((y) => Date.parse(y.starts_at) < end(x) + gap && Date.parse(y.ends_at) > x.s - gap));
+    const on = dd.appts.filter((y) => y.staff_id === mid && ['booked', 'done'].includes(y.status) && !ids.includes(y.id));
+    if (hit(on)) return { error: { message: 'У майстра вже є запис на цей час' } };
+    const warn = !hh ? 'Майстер у цей день не працює' : m0 < hh[0] || m1 > hh[1] ? `Майстер цього дня працює з ${toHM(hh[0])} до ${toHM(hh[1])}` : hit(on.filter((y) => y.visit_id !== l[0].a.visit_id), S.settings.buffer_min * 6e4) ? 'Цей час уже зайнятий' : hit(dd.blocks.filter((b) => b.staff_id === mid)) ? 'Майстер закрив цей час' : '';
+    let force = false, n = 0; if (warn) { if (!(await askForce(warn))) return { cancelled: true }; force = true; }
+    for (const x of z.s > Date.parse(z.a.starts_at) ? [...l].reverse() : l) {   // по черзі, щоб послуги візиту не «наїхали» одна на одну
+      if (mid === x.a.staff_id && x.s === Date.parse(x.a.starts_at) && x.dur === durA(x.a)) continue;
+      const run = (f) => sb.rpc('staff_move', { p_appt: x.a.id, p_staff: mid, p_start: new Date(x.s).toISOString(), p_dur: x.dur, p_force: f });
+      const r = force ? await run(true) : await withForce((f) => { force = force || f; return run(f); });
+      if (r.cancelled || r.error) return n ? { error: r.error || { message: 'Решту послуг не перенесено' }, part: true } : r;
+      n++;
+    }
+    return {};
+  }
+  function moveSheet(a, ex = []) {   // ex — додаткові послуги, що переносяться разом
+    const st = { mid: a.staff_id, day: dayOf(a.starts_at), min: kParts(a.starts_at).min, dur: durA(a), ex }, nm = (x) => svcById(x.service_id)?.name || '';
+    const s = sheet({ title: 'Перенести запис', body: `<div class="sm mut mb">${esc(nm(a))} · ${esc(a.clients?.name || '')} · зараз ${esc(relDay(st.day))}, ${fmtT(a.starts_at)}</div>
+      ${ex.length ? `<label class="sw mb" title="Вимкніть, якщо ${ex.length > 1 ? 'додаткові послуги мають' : 'додаткова послуга має'} лишитись на своєму часі"><input type="checkbox" id="mv-x" checked><i></i><span class="b">Перенести разом: ${esc(ex.map(nm).join(', '))} <span class="mut nw" style="font-weight:600">+${ex.reduce((t, x) => t + durA(x), 0)} хв</span></span></label>` : ''}
       ${isBoss() || madeByMe(a) ? `<label class="lb" for="mv-m">Майстер <span class="mut" style="font-weight:600">· хто виконує цю послугу</span></label><select class="inp" id="mv-m">${masters().filter((m) => m.id === st.mid || msOf(m.id).some((x) => x.service_id === a.service_id)).map((m) => `<option value="${m.id}" ${m.id === st.mid ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('')}</select>` : ''}
       <div class="two"><div><label class="lb" for="mv-d">Дата</label><input class="inp" type="date" id="mv-d" value="${st.day}"></div>
-      <div><label class="lb" for="mv-u">Тривалість, хв</label><input class="inp" type="number" id="mv-u" min="5" step="5" value="${st.dur}"></div></div>
+      <div><label class="lb" for="mv-u">Тривалість, хв</label><input class="inp" type="number" id="mv-u" min="5" step="5" value="${st.dur}"${ex.length ? ' title="Лише основна послуга, без додаткових"' : ''}></div></div>
       <label class="lb">Час</label><div id="mv-t"></div>`,
       foot: `<button class="btn" data-x2 title="Не переносити">Скасувати</button><button class="btn pri" id="mv-ok" title="Зберегти новий час">Перенести</button>` });
-    const tp = () => timePicker($('#mv-t', s.el), { mid: st.mid, dur: st.dur, day: st.day, min: st.min, ignoreId: a.id, onPick: (m) => (st.min = m) });
+    const tp = () => timePicker($('#mv-t', s.el), { mid: st.mid, dur: st.ex.reduce((t, x) => t + durA(x), st.dur), day: st.day, min: st.min, ignoreId: [a, ...st.ex].map((x) => x.id), onPick: (m) => (st.min = m) });
     tp();
+    const xb = $('#mv-x', s.el); if (xb) xb.onchange = () => { st.ex = xb.checked ? ex : []; tp(); };
     const mm = $('#mv-m', s.el); if (mm) { niceSelect(mm); mm.onchange = () => { st.mid = mm.value; tp(); }; }
     $('#mv-d', s.el).onchange = (e) => { if (e.target.value) { st.day = e.target.value; st.min = null; tp(); } };
     $('#mv-u', s.el).onchange = (e) => { st.dur = Math.max(5, +e.target.value || st.dur); tp(); };
     $('[data-x2]', s.el).onclick = s.close;
     $('#mv-ok', s.el).onclick = (e) => busy(e.currentTarget, async () => {
       if (st.min == null) return toast('Оберіть час', 'bad');
-      const r = await withForce((force) => sb.rpc('staff_move', { p_appt: a.id, p_staff: st.mid, p_start: kDate(st.day, st.min).toISOString(), p_dur: st.dur, p_force: force }));
-      if (r.cancelled) return; if (r.error) return toast(errMsg(r.error), 'bad', 5000);
-      s.close(); toast('Запис перенесено'); go('#/staff/cal/' + st.day);
+      const bad = st.ex.find((x) => !msOf(st.mid).some((m) => m.service_id === x.service_id));
+      if (bad) return toast(`${byId(st.mid)?.first_name || 'Цей майстер'} не виконує «${nm(bad)}». Оберіть іншого майстра або вимкніть «Перенести разом»`, 'bad', 6000);
+      let t = kDate(st.day, st.min).getTime(); const l = [{ a, dur: st.dur }, ...st.ex.map((x) => ({ a: x, dur: durA(x) }))]; l.forEach((x) => { x.s = t; t += x.dur * 6e4; });
+      const r = await moveAll(l, st.mid, st.day);
+      if (r.cancelled) return; if (r.error) { toast(movErr(r), 'bad', 5000); if (r.part) { s.close(); go('#/staff/cal/' + st.day); } return; }
+      s.close(); toast(st.ex.length ? 'Перенесено разом з додатковими' : 'Запис перенесено'); go('#/staff/cal/' + st.day);
     });
   }
 
