@@ -62,7 +62,7 @@ const Client = (() => {
   }
   const masterServices = (mid) => [...(C.ms.get(mid) || new Map()).values()].filter((x) => C.svc.has(x.service_id));
   function nearDays(mid, n = 5, cat = '', sid = null) {   // sid — дні саме для цієї послуги (прийшли з «Наших робіт»)
-    const list = masterServices(mid).filter((x) => (sid ? x.service_id === sid : !cat || C.svc.get(x.service_id).category === cat));
+    const list = masterServices(mid).filter((x) => (sid ? x.service_id === sid : !isAddon(x.service_id) && (!cat || C.svc.get(x.service_id).category === cat)));   // «додатково» окремо не записують — день лише під них не вільний
     if (!list.length) return [];
     const dur = Math.min(...list.map((x) => x.dur)); const out = []; const t = today();
     for (let i = 0; i <= C.settings.max_days && out.length < n; i++) { const d = addDays(t, i); if (slots(mid, dur, d).length) out.push(d); }
@@ -146,16 +146,16 @@ const Client = (() => {
 
   /* ---------- кроки ---------- */
   function vMasters() {
-    const ms = C.masters.filter((m) => st.want ? C.ms.get(m.id)?.has(st.want) : masterServices(m.id).some((x) => !st.cat || C.svc.get(x.service_id).category === st.cat));
+    const ms = C.masters.filter((m) => st.want ? C.ms.get(m.id)?.has(st.want) : masterServices(m.id).some((x) => !isAddon(x.service_id) && (!st.cat || C.svc.get(x.service_id).category === st.cat)));
     const cats = `<div class="chips scroll mb cat-ch"><button class="chip ${!st.cat ? 'on' : ''}" data-cat="" title="Показати всіх майстрів">Усі</button>${C.cats.map((c) =>
       `<button class="chip ${st.cat === c ? 'on' : ''}" data-cat="${esc(c)}" title="Майстри, які роблять: ${esc(c.toLowerCase())}">${esc(c)}</button>`).join('')}</div>`;
     const cards = ms.map((m) => {
-      const list = masterServices(m.id).filter((x) => !st.cat || C.svc.get(x.service_id).category === st.cat);
+      const list = masterServices(m.id).filter((x) => (st.want ? x.service_id === st.want : !isAddon(x.service_id) && (!st.cat || C.svc.get(x.service_id).category === st.cat)));
       const from = Math.min(...list.map((x) => +x.price)); let days = nearDays(m.id, 14, st.cat, st.want);
       // день вашого візиту — завжди серед днів (якщо в майстрині є вільний час) і виділений
       // «ваш візит» — лише в майстрині, до якої вже є послуга в кошику (у решти цей день — звичайний, якщо він вільний)
       const vd = visitDay(), mineV = vd && st.cart.some((x) => x.mid === m.id && dayOf(new Date(x.s).toISOString()) === vd);
-      if (vd && !days.includes(vd) && slots(m.id, Math.min(...list.filter((x) => !st.want || x.service_id === st.want).map((x) => x.dur)), vd).length) days = [...days.slice(0, 13), vd].sort();
+      if (vd && !days.includes(vd) && slots(m.id, Math.min(...list.map((x) => x.dur)), vd).length) days = [...days.slice(0, 13), vd].sort();
       const cats = [...new Set(list.map((x) => C.svc.get(x.service_id).category))].join(' · ');
       return { free: days.length > 0, h: `<div class="m-card" data-m="${m.id}" title="Обрати майстра ${esc(m.first_name)} і подивитись послуги">
         ${avatar(m, 'l')}<div class="grow"><div class="nm">${esc(fullName(m))}</div><div class="rl">${esc(m.experience || cats)}</div>
@@ -174,8 +174,8 @@ const Client = (() => {
     const list = masterServices(m.id).map((x) => ({ ...C.svc.get(x.service_id), dur: x.dur, price: x.price }));
     const cats = [...new Set(list.map((s) => s.category))];
     const shown = st.cat && cats.includes(st.cat) ? [st.cat] : cats;
-    const rows = shown.map((c) => `<div class="s-cat">${esc(c)}</div>` + list.filter((s) => s.category === c).sort((a, b) => a.sort - b.sort).map((s, i, arr) => {
-      const sub = s.subgroup && s.subgroup !== arr[i - 1]?.subgroup ? `<div class="s-sub">${esc(s.subgroup)}${s.is_addon ? ' <span>· додається до основної послуги</span>' : ''}</div>` : '';
+    const rows = shown.map((c) => `<div class="s-cat">${esc(c)}</div>` + list.filter((s) => s.category === c).sort((a, b) => !!a.is_addon - !!b.is_addon || a.sort - b.sort).map((s, i, arr) => {
+      const grp = (x) => (x ? x.subgroup || (x.is_addon ? 'Додатково' : '') : ''), sub = grp(s) && grp(s) !== grp(arr[i - 1]) ? `<div class="s-sub">${esc(grp(s))}${s.is_addon ? ' <span>· додається до основної послуги</span>' : ''}</div>` : '';
       const inCart = st.cart.some((x) => x.sid === s.id && x.mid === m.id);
       const ph = (s.photos || [])[0];
       return sub + `<div class="s-row ${inCart ? 'inCart' : ''} ${s.is_addon ? 'addon' : ''}" data-s="${s.id}" title="${s.is_addon ? `Додати «${esc(s.name)}» до основної послуги` : `Обрати «${esc(s.name)}» і подивитись вільний час`}">
@@ -336,7 +336,7 @@ const Client = (() => {
     const pickSvc = (sid) => {
       if (isAddon(sid)) {   // «додатково» — до останньої основної послуги цього майстра в кошику
         const main = st.cart.filter((x) => !x.of && x.mid === st.mid && C.svc.get(x.sid).category === C.svc.get(sid).category).sort((p, q) => q.s - p.s)[0];
-        if (!main) return toast('Це додаткова послуга — спершу оберіть основну (наприклад, манікюр), а потім додайте її одним дотиком', 'bad', 5000);
+        if (!main) return toast(`«${C.svc.get(sid).name}» — додаткова послуга. Спершу оберіть основну в розділі «${C.svc.get(sid).category}», а потім додайте цю одним дотиком`, 'bad', 6000);
         return addAddon(main.k, sid); }
       st.sid = sid; goStep('time'); };
     $$('.s-row[data-s]', a).forEach((r) => (r.onclick = (e) => { if (e.target.closest('[data-gal]')) return; pickSvc(r.dataset.s); }));
@@ -511,10 +511,14 @@ const Client = (() => {
         ${ph ? `<a class="btn" href="tel:${esc(ph)}" title="Зателефонувати в салон">${IC.call.replace('<svg', '<svg width="18" height="18"')} Зателефонувати в салон</a>` : ''}
       </div></div>`;
     const ics = $('#ics'); if (ics) ics.onclick = () => downloadIcs(live.map((x) => ({ s: Date.parse(x.starts_at), e: Date.parse(x.ends_at), service: x.service, master: x.master })), C.settings);
+    // «додатково» без основної не лишається: скасовують основну — скасовуються і її додаткові (той самий майстер і розділ)
+    const catOf = (x) => C.svc.get(x.service_id)?.category, orphans = (id) => { const x = live.find((y) => y.id === id); if (!x || isAddon(x.service_id)) return [];
+      const same = live.filter((y) => y.id !== id && y.staff_id === x.staff_id && catOf(y) === catOf(x)); return same.some((y) => !isAddon(y.service_id)) ? [] : same; };
     const cancel = async (id) => {
-      if (!(await confirmBox(id ? 'Скасувати цю послугу?' : 'Скасувати весь візит?', { ok: 'Так, скасувати', cancel: 'Ні', danger: true, sub: 'Майстер отримає сповіщення, а час стане вільним для інших.' }))) return;
-      const { error } = await sb.rpc('client_cancel', { p_token: token, p_appt: id || null });
-      if (error) return toast(errMsg(error), 'bad', 5000);
+      const ex = id ? orphans(id) : [], all = !id || ex.length + 1 === live.length;
+      if (!(await confirmBox(id && !(ex.length && all) ? 'Скасувати цю послугу?' : 'Скасувати весь візит?', { ok: 'Так, скасувати', cancel: 'Ні', danger: true, sub: `${ex.length ? `Разом скасується й додаткове: ${esc(ex.map((x) => x.service).join(', '))}. ` : ''}Майстер отримає сповіщення, а час стане вільним для інших.` }))) return;
+      let error = null; for (const i of all ? [null] : [...ex.map((x) => x.id), id]) { ({ error } = await sb.rpc('client_cancel', { p_token: token, p_appt: i })); if (error) break; }
+      if (error) { toast(errMsg(error), 'bad', 5000); if (ex.length) visit(token); return; }
       toast('Запис скасовано'); visit(token);
     };
     $$('[data-cn]').forEach((b) => (b.onclick = () => cancel(b.dataset.cn)));
