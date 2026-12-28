@@ -274,7 +274,7 @@ const Admin = (() => {
         <div class="kpi click" data-k="comm" role="button" tabindex="0" title="Скільки кожному майстру — у таблиці «Майстри»"><div class="l">До виплати майстрам</div><div class="v">${money(comm + tipAll)}</div><div class="d mut">${tipAll ? `відсотки ${money(comm)} + чайові ${money(tipAll)}` : 'за відсотками з карток'}</div></div>
         <div class="kpi click hide" data-k="disc" id="k-disc" role="button" tabindex="0" title="Знижки при оплаті за період: скільки, на яку суму, хто і за що — відкрити список"><div class="l">Знижки</div><div class="v" id="k-disc-v" style="color:var(--warn)">—</div><div class="d mut" id="k-disc-d"></div></div>
         <div class="kpi click" data-k="avg" role="button" tabindex="0" title="Середній чек кожного майстра — у таблиці «Майстри»"><div class="l">Середній чек</div><div class="v">${money(avg)}</div>${delta(avg, prevAvg)}</div>
-        <div class="kpi click" data-k="exp" role="button" tabindex="0" title="Внести витрату (оренда, матеріали…) і подивитись усі витрати за період"><div class="l">Витрати</div><div class="v">${money(expSum)}</div><div class="d mut">${exp.length ? `${exp.length} ${plural(exp.length, 'витрата', 'витрати', 'витрат')} · ` : ''}<span style="color:var(--hd)">+ внести</span></div></div>
+        <div class="kpi click" data-k="exp" role="button" tabindex="0" title="Внести витрату (оренда, реклама…) і подивитись усі витрати за період"><div class="l">Витрати</div><div class="v">${money(expSum)}</div><div class="d mut">${exp.length ? `${exp.length} ${plural(exp.length, 'витрата', 'витрати', 'витрат')} · ` : ''}<span style="color:var(--hd)">+ внести</span></div></div>
       </div>
       <div class="kpis kgr hide" data-gr="cl">
         <div class="kpi click" data-k="done" role="button" tabindex="0" title="Список завершених візитів за період"><div class="l">Завершених візитів</div><div class="v">${done}</div>${delta(done, prevDone)}</div>
@@ -300,7 +300,7 @@ const Admin = (() => {
         <div class="card" data-gr="fin"><h3>Гроші за способами оплати</h3>${byMethod.map((x) => `<div class="hbar"><div class="t"><span>${esc(x.m)} <span class="mut">· ${x.n} ${plural(x.n, 'оплата', 'оплати', 'оплат')}</span></span><span>${money(x.sum)} · ${pct(x.sum, rev)}%</span></div>
           <div class="tr"><i style="width:${pct(x.sum, rev)}%;background:${x.c}"></i></div>${tipW[x.m] ? `<div class="xs mut" style="margin-top:4px">+ чайові ${money(tipW[x.m])} = отримано <b>${money(x.sum + tipW[x.m])}</b></div>` : ''}</div>`).join('') || '<div class="empty">Оплат за період немає</div>'}
           ${Object.entries(tipW).filter(([m]) => !byMethod.some((x) => x.m === m)).sort((q, w) => !q[0] - !w[0]).map(([m, v]) => `<div class="row sp sm" style="padding:4px 0"><span>${m ? esc(m) + ' <span class="mut">· лише чайові</span>' : 'Чайові <span class="mut">· спосіб не вказано</span>'}</span><b>${money(v)}</b></div>`).join('')}
-          ${exp.length || true ? `<div class="sect"><h3>Витрати: ${money(expSum)} <button class="btn sm" id="d-exp" title="Додати витрату (оренда, матеріали…)" style="margin-left:auto">${IC.plus} Витрата</button></h3>
+          ${exp.length || true ? `<div class="sect"><h3>Витрати: ${money(expSum)} <button class="btn sm" id="d-exp" title="Додати витрату (оренда, реклама…)" style="margin-left:auto">${IC.plus} Витрата</button></h3>
             ${expBars(exp)}${exp.length ? '<div class="sm mut b" style="margin:14px 0 2px">Останні витрати</div>' : ''}
             ${exp.slice(0, 6).map((x) => `<div class="row sp sm" style="padding:4px 0"><span>${esc(fmtDay(x.day, { day: 'numeric', month: 'short' }))} · ${esc(x.category)}${x.note ? ' · <span class="mut">' + esc(x.note) + '</span>' : ''}</span><b>${money(x.amount)}</b></div>`).join('') || '<div class="mut sm">Витрат не внесено</div>'}</div>` : ''}</div>
         <div class="card" data-gr="fin"><h3>Виторг за категоріями</h3>${ctList.map(([c, x], i) => `<div class="hbar click" data-ctg="${esc(c)}" title="Показати завершені візити: ${esc(c)}"><div class="t"><span class="ell">${esc(c)} <span class="mut">· ${x.n} ${plural(x.n, 'оплата', 'оплати', 'оплат')}</span></span><span class="nw">${money(x.r)} · ${pct(x.r, rev)}%</span></div><div class="tr"><i style="width:${(x.r / ctMax) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('') || '<div class="empty">Оплат за період немає</div>'}</div>
@@ -495,7 +495,7 @@ const Admin = (() => {
                 <div class="grow"><div class="b ell">${esc(x.name)}</div><div class="xs mut ell">${KN[x.kind] || x.kind} · ${dt(x.sent_at)}</div></div>
                 <div class="r sm">${x.booked_at ? `<span style="color:var(--ok)">✓ записалась ${dt(x.booked_at)}</span>` : '<span class="mut">ще ні</span>'}</div></div>`).join('') || '<div class="empty">За цей період повідомлень не було</div>') };
         }, after: (s) => $$('[data-cl]', s.el).forEach((x) => (x.onclick = () => Staff.clientSheet(x.dataset.cl))) }),
-      profit: () => perSheet({ foot: `<button class="btn pri" id="pf-exp" title="Додати витрату (оренда, матеріали…)">${IC.plus} Витрата</button>`,
+      profit: () => perSheet({ foot: `<button class="btn pri" id="pf-exp" title="Додати витрату (оренда, реклама…)">${IC.plus} Витрата</button>`,
         load: async (from, to) => { const [f, t] = tsRange(from, to);
           const [pp, ee] = await Promise.all([qAll(() => sb.from('payments').select('amount,commission').gte('paid_at', f).lt('paid_at', t)), qAll(() => sb.from('expenses').select('*').gte('day', from).lte('day', to).order('day', { ascending: false }))]);
           const r = pp.reduce((x, p) => x + +p.amount, 0), c = pp.reduce((x, p) => x + +p.commission, 0), e = ee.reduce((x, p) => x + +p.amount, 0);
@@ -517,9 +517,9 @@ const Admin = (() => {
       $('#k-nudge-d', body).textContent = r.sent ? `записались після повідомлення · ${pct(r.booked, r.sent)}%` : 'повідомлень за період не було'; });
     $$('[data-k]', body).forEach((el) => { el.onclick = (e) => { const sp = e.target.closest('[data-src]'); if (sp && el.dataset.k === 'recs') return recSheet(sp.dataset.src); K[el.dataset.k](); }; el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); K[el.dataset.k](); } }; });
   }
-  /* категорії витрат: список для вибору — тут. Своя назва, яку вже вносили, теж зʼявляється у списку (expUsed).
+  /* категорії витрат: список для вибору — тут. Нова категорія зберігається разом із першою витратою і далі є у списку в усіх (expUsed); прибрати її — змінити категорію в цих витратах.
      Рахуємо за назвою без різниці між великими й малими літерами: «оренда» і «Оренда» — одна категорія */
-  const EXP_CATS = ['Оренда', 'Матеріали', 'Комунальні', 'Реклама', 'Обладнання', 'Інше'];
+  const EXP_CATS = ['Оренда', 'Комунальні та інтернет', 'Обладнання та ремонт', 'Реклама', 'Господарські (кава, вода, прибирання)', 'Друковані матеріали'];   // перелік Наталки, 28.12.2026
   const ctColors = ['#E4EA20', '#8E930C', '#4FB07A', '#5B8DD6', '#C9CE5E', '#E06A5A', '#A98BD4', '#E6A94F'];   // без темно-сірого — у темній темі зливався
   let expUsed = [];
   const expKey = (c) => String(c || '').trim().toLowerCase();
@@ -531,17 +531,18 @@ const Admin = (() => {
     if (expUsed.length > n) expUsed.sort((a, b) => a.localeCompare(b, 'uk'));
     return expUsed.length > n;
   }
-  const expOpts = (v) => `<option value="">Оберіть категорію</option>${expAll().map((c) => `<option value="${esc(c)}"${c === v ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="+"${v === '+' ? ' selected' : ''}>Своя назва…</option>`;
+  const expOpt = (l, v) => l.map((c) => `<option value="${esc(c)}"${c === v ? ' selected' : ''}>${esc(c)}</option>`).join('');
+  const expOpts = (v) => `<option value="">Оберіть категорію</option>${expOpt(EXP_CATS, v)}${expUsed.length ? `<optgroup label="Додані категорії">${expOpt(expUsed, v)}</optgroup>` : ''}<option value="+"${v === '+' ? ' selected' : ''}>+ Додати нову категорію</option>`;
   // смужки «скільки на яку категорію», найбільша — вгорі; натиск відкриває витрати цієї категорії
   function expBars(l) {
     const by = {}, all = l.reduce((t, r) => t + +r.amount, 0);
     l.forEach((r) => { const x = (by[expKey(r.category)] ||= { c: expName(r.category), n: 0, sum: 0 }); x.n++; x.sum += +r.amount; });
     const a = Object.entries(by).sort((x, y) => y[1].sum - x[1].sum), max = Math.max(1, ...a.map(([, x]) => x.sum));
-    return a.map(([k, x], i) => `<div class="hbar click" data-xc="${esc(k)}" title="Показати витрати: ${esc(x.c)}"><div class="t"><span class="ell">${esc(x.c)} <span class="mut">· ${x.n} ${plural(x.n, 'витрата', 'витрати', 'витрат')}</span></span><span class="nw">${money(x.sum)} · ${x.sum && x.sum / all < .005 ? '&lt;1' : Math.round((x.sum / (all || 1)) * 100)}%</span></div><div class="tr"><i style="width:${(x.sum / max) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('');
+    return a.map(([k, x], i) => `<div class="hbar click" data-xc="${esc(k)}" title="Показати витрати: ${esc(x.c)}"><div class="t"><span style="min-width:0">${esc(x.c)} <span class="mut nw">· ${x.n} ${plural(x.n, 'витрата', 'витрати', 'витрат')}</span></span><span class="nw">${money(x.sum)} · ${x.sum && x.sum / all < .005 ? '&lt;1' : Math.round((x.sum / (all || 1)) * 100)}%</span></div><div class="tr"><i style="width:${(x.sum / max) * 100}%;background:${ctColors[i % ctColors.length]}"></i></div></div>`).join('');
   }
   const expLoad = (per) => qAll(() => sb.from('expenses').select('*').gte('day', per.from).lte('day', per.to).order('day', { ascending: false }));
   const expRow = (r, cat = true) => { const d = esc(fmtDay(r.day, { day: 'numeric', month: 'short' })), n = r.note ? esc(r.note) : '';
-    return `<div class="m-row click" data-ex="${r.id}" title="Змінити або видалити витрату"><div class="grow"><div class="b sm ell">${cat ? esc(expName(r.category)) : d}</div><div class="xs mut ell">${cat ? d + (n ? ' · ' + n : '') : n || 'без коментаря'}</div></div><div class="r b">${money(r.amount)} <span class="mut" style="font-weight:500">✎</span></div></div>`; };
+    return `<div class="m-row click" data-ex="${r.id}" title="Змінити або видалити витрату"><div class="grow"><div class="b sm">${cat ? esc(expName(r.category)) : d}</div><div class="xs mut ell">${cat ? d + (n ? ' · ' + n : '') : n || 'без коментаря'}</div></div><div class="r b">${money(r.amount)} <span class="mut" style="font-weight:500">✎</span></div></div>`; };
   // витрати однієї категорії за період (натиск на смужку)
   function expCatSheet(key, per, done) {
     const s = sheet({ title: esc(expName(key)), body: '<div class="spin"></div>', foot: '<button class="btn" data-x2 title="Закрити вікно">Закрити</button>' }), el = $('.sh-b', s.el);
@@ -561,12 +562,13 @@ const Admin = (() => {
     if (x) expKnow([x.category]);
     const s = sheet({ title: x ? 'Змінити витрату' : lst ? 'Витрати' : 'Нова витрата', body: `<div class="two"><div><label class="lb" for="${k}-d">Дата</label><input class="inp" type="date" id="${k}-d" value="${x ? x.day : today()}"></div>
       <div><label class="lb" for="${k}-a">Сума, ₴</label><input class="inp" type="number" id="${k}-a" min="0" step="1" value="${x ? +x.amount : ''}" autofocus></div></div>
-      <label class="lb" for="${k}-c">Категорія</label><select class="inp" id="${k}-c" title="Оберіть зі списку або впишіть свою назву">${expOpts(x ? expName(x.category) : '')}</select><input class="inp hide" id="${k}-cx" maxlength="40" placeholder="Назва категорії" aria-label="Назва категорії" style="margin-top:8px">
+      <div class="row sp" style="align-items:flex-end"><label class="lb" for="${k}-c">Категорія</label><button type="button" class="btn sm" id="${k}-cn" style="margin:8px 0 6px" title="Додати категорію, якої немає у списку">${IC.plus} Нова категорія</button></div><select class="inp" id="${k}-c" title="Оберіть зі списку або додайте нову категорію">${expOpts(x ? expName(x.category) : '')}</select><input class="inp hide" id="${k}-cx" maxlength="40" placeholder="Назва нової категорії" aria-label="Назва нової категорії" style="margin-top:8px"><div class="hint hide" id="${k}-ch">Збережеться разом із витратою і далі буде у списку.</div>
       <label class="lb" for="${k}-n">Коментар</label><input class="inp" id="${k}-n" value="${x ? esc(x.note || '') : ''}">${lst ? '<div class="sect" id="e-l"><div class="spin"></div></div>' : ''}`,
       foot: `${x ? `<button class="btn red" id="ex-del" title="Видалити цю витрату">Видалити</button>` : ''}<button class="btn" data-x2 title="${lst ? 'Закрити вікно' : 'Закрити без збереження'}">${lst ? 'Закрити' : 'Скасувати'}</button><button class="btn pri" id="${k}-ok" title="Зберегти витрату">${lst ? 'Зберегти витрату' : 'Зберегти'}</button>` });
     $('[data-x2]', s.el).onclick = lst ? s.tryClose : s.close;
-    const own = () => { const on = f('c').value === '+'; f('cx').classList.toggle('hide', !on); if (!on) f('cx').value = ''; return on; };   // «Своя назва…» → поле для назви
+    const own = () => { const on = f('c').value === '+'; ['cx', 'ch'].forEach((i) => f(i).classList.toggle('hide', !on)); f('cn').style.visibility = on ? 'hidden' : ''; if (!on) f('cx').value = ''; return on; };   // «Нова категорія» → поле для назви
     f('c').onchange = () => { if (own()) f('cx').focus(); };
+    f('cn').onclick = () => { f('c').value = '+'; own(); f('cx').focus(); };
     qAll(() => sb.from('expenses').select('category').order('id')).then((l) => { if (expKnow(l.map((r) => r.category))) f('c').innerHTML = expOpts(f('c').value); }).catch(() => {});   // не завантажилось — лишається основний список
     const list = async () => { const el = $('#e-l', s.el); if (!el) return;
       try { const l = await expLoad(per);
@@ -580,7 +582,7 @@ const Admin = (() => {
     f('ok').onclick = async (e) => { const ok = await busy(e.currentTarget, async () => {
       const amount = +f('a').value, mine = f('c').value === '+', category = mine ? expName(f('cx').value) : f('c').value;
       if (!(amount > 0)) return toast('Вкажіть суму', 'bad');
-      if (!category) return toast(mine ? 'Впишіть назву категорії' : 'Оберіть категорію', 'bad');
+      if (!category) return toast(mine ? 'Впишіть назву нової категорії' : 'Оберіть категорію', 'bad');
       const row = { day: f('d').value || (x ? x.day : today()), amount, category, note: f('n').value.trim() || null };
       const far = per && (row.day < per.from || row.day > per.to) ? `. Її дата поза періодом «${per.label}», тому в списку її немає` : '';
       if (x) {
