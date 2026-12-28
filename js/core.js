@@ -286,8 +286,19 @@ async function rotImg(url, deg) {
     return URL.createObjectURL(await new Promise((ok, bad) => c.toBlob((x) => (x ? ok(x) : bad(new Error('blob'))), 'image/jpeg', 0.92)));
   } finally { URL.revokeObjectURL(u); }
 }
-// action: { label, title, danger, fn(i) }; rotate: { deg(i) — 0/90/180/270, set(i, deg) — є кнопка «Повернути» }
-function lightbox(urls, start = 0, { captions = null, action = null, rotate = null } = {}) {
+// зберегти фото собі. На iPhone покласти файл у галерею може лише системне віконце («Зберегти зображення»); на інших — звичайне завантаження
+async function saveFile(f) {
+  let sys = false; try { sys = isIOS() && !!navigator.canShare && navigator.canShare({ files: [f] }); } catch (e) { /* */ }
+  if (sys) {
+    try { await navigator.share({ files: [f] }); }   // лише файл: з підписом iPhone зберіг би ще й текст
+    catch (e) { if (e?.name === 'NotAllowedError') toast('Фото готове. Натисніть «Завантажити» ще раз', '', 5000); else if (!/AbortError|InvalidStateError/.test(e?.name)) throw e; }
+    return;
+  }
+  const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 6e4); toast('Фото завантажено');
+}
+// save: (i) → назва файлу — є кнопка «Завантажити» (зберігає так, як показано, з поворотом); action: { label, title, danger, fn(i) }; rotate: { deg(i) — 0/90/180/270, set(i, deg) — є кнопка «Повернути» }
+function lightbox(urls, start = 0, { captions = null, action = null, rotate = null, save = null } = {}) {
   urls = (urls || []).filter(Boolean); if (!urls.length) return;
   let i = Math.max(0, Math.min(start, urls.length - 1));
   const many = urls.length > 1;
@@ -295,13 +306,24 @@ function lightbox(urls, start = 0, { captions = null, action = null, rotate = nu
   el.innerHTML = `<div class="lbx-sc"><img alt=""></div>
     <button class="lbx-x" title="Закрити (Esc)" aria-label="Закрити">✕</button>
     ${many ? `<button class="lbx-p" title="Попереднє фото (←)" aria-label="Попереднє">‹</button><button class="lbx-n" title="Наступне фото (→)" aria-label="Наступне">›</button>` : ''}
-    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}<div class="lbx-b">${rotate?.set ? '<button class="btn lbx-r" title="Повернути фото на чверть оберту праворуч">↻ Повернути</button>' : ''}${action ? `<button class="btn ${action.danger ? 'red' : 'pri'} lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}</div>${many ? '<div class="lbx-c"></div>' : ''}</div>`;
+    <div class="lbx-f">${captions ? '<div class="lbx-t"></div>' : ''}<div class="lbx-b">${save ? '<button class="btn pri lbx-s" title="Зберегти це фото собі. На iPhone далі виберіть «Зберегти зображення»">⬇ Завантажити</button>' : ''}${rotate?.set ? '<button class="btn lbx-r" title="Повернути фото на чверть оберту праворуч">↻ Повернути</button>' : ''}${action ? `<button class="btn ${action.danger ? 'red' : 'pri'} lbx-a" title="${esc(action.title || action.label)}">${esc(action.label)}</button>` : ''}</div>${many ? '<div class="lbx-c"></div>' : ''}</div>`;
   document.body.appendChild(el); const prevOv = document.body.style.overflow; document.body.style.overflow = 'hidden';
   const img = el.querySelector('img'), sc = el.querySelector('.lbx-sc'), cnt = el.querySelector('.lbx-c'), cap = el.querySelector('.lbx-t');
   const turned = {}; let tick = 0;   // вже повернуті картинки цього перегляду
   const paint = async () => { const my = ++tick, d = rotate ? rotate.deg(i) || 0 : 0, tk = i + '|' + d; if (!d) { img.style.opacity = ''; img.src = urls[i]; return; }
     if (!turned[tk]) { img.style.opacity = '.3'; const u = await rotImg(urls[i], d).catch(() => null); if (u && !el.isConnected) return URL.revokeObjectURL(u); if (u) turned[tk] = u; }
     if (my !== tick) return; img.style.opacity = ''; img.src = turned[tk] || urls[i]; if (!turned[tk]) toast('Не вдалося показати фото повернутим. Перевірте інтернет', 'bad', 5000); };
+  // файл готуємо одразу, як фото показалось: iPhone відкриває своє віконце лише відразу після натиску
+  const files = {}, fileOf = (k) => { const d = rotate ? rotate.deg(k) || 0 : 0, tk = k + '|' + d;
+    return (files[tk] ||= (async () => { let u = d ? turned[tk] : urls[k];
+      if (!u) { u = await rotImg(urls[k], d); if (turned[tk]) { URL.revokeObjectURL(u); u = turned[tk]; } else if (el.isConnected) turned[tk] = u; }
+      const get = (o) => fetch(u, o).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('HTTP ' + r.status))));
+      return new File([await get().catch(() => get({ cache: 'reload' }))], save(k), { type: 'image/jpeg' }); })().catch((e) => { delete files[tk]; throw e; })); };
+  if (save) {
+    img.addEventListener('load', () => { if (el.isConnected) fileOf(i).catch(() => {}); });
+    el.querySelector('.lbx-s').onclick = async (e) => { e.stopPropagation(); const b = e.currentTarget, k = i;
+      try { const f = await busy(b, () => fileOf(k)); if (f) await saveFile(f); } catch (er) { toast('Фото не збережено. Перевірте інтернет і спробуйте ще раз', 'bad', 5000); } };
+  }
   const show = (k) => { i = (k + urls.length) % urls.length; el.classList.remove('zoom'); paint(); if (cnt) cnt.textContent = `${i + 1} / ${urls.length}`; if (cap) cap.textContent = captions[i] || ''; };
   const close = () => { el.remove(); Object.values(turned).forEach((u) => URL.revokeObjectURL(u)); document.body.style.overflow = prevOv; document.removeEventListener('keydown', key, true); };
   const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } else if (many && e.key === 'ArrowRight') show(i + 1); else if (many && e.key === 'ArrowLeft') show(i - 1); };
@@ -521,6 +543,7 @@ const NEWS = [
   [202612281705, 'Нові, перенесені й скасовані записи зʼявляються в календарі самі.'],
   [202612281717, 'Зранку календар сам показує сьогоднішній день.'],
   [202612281727, 'Обід чи перерву можна поставити прямо із сітки: натисніть на вільне місце й виберіть «Закрити час».'],
+  [202612281733, 'Фото з «Фотозвітності» можна зберегти собі: відкрийте фото й натисніть «Завантажити».', 'owner'],
 ];
 let updDone = false; try { const u = +sessionStorage.getItem('nana_upd'); sessionStorage.removeItem('nana_upd'); updDone = !!u && MY_VER >= u; } catch (e) { /* */ }
 // з якої версії показувати: з останньої баченої на цьому пристрої; хто щойно входить уперше — старих новин не бачить

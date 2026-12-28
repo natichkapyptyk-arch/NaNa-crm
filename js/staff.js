@@ -955,7 +955,8 @@ const Staff = (() => {
         ${l.map((x) => `<button type="button" class="ph2-i" data-ph="${x.id}" title="Відкрити на весь екран"><img src="${esc(x.url)}" alt="Фото ${PH[k].toLowerCase()}" loading="lazy"${x.rot ? ` style="transform:rotate(${+x.rot}deg)"` : ''}></button>`).join('')}${'<span class="ph2-i ph2-w"><i class="spin"></i></span>'.repeat(load[k])}
         ${ro ? (l.length ? '' : '<span class="xs mut">немає фото</span>') : l.length + load[k] < PH_MAX ? `<label class="ph2-i ph2-add" title="Зробити фото або вибрати з галереї"><input type="file" accept="image/*" multiple hidden><b>📷</b><span>Додати</span></label>` : ''}</div>`;
       $$('[data-ph]', c).forEach((b) => (b.onclick = () => { const L = all().filter((x) => x.url), i = L.findIndex((x) => x.id === b.dataset.ph);
-        lightbox(L.map((x) => x.url), i, { captions: L.map(cap), rotate: { deg: (n) => L[n].rot || 0, set: phMine(a.staff_id) && !S.viewAs ? (n, d) => turn(L[n], d) : null }, action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
+        lightbox(L.map((x) => x.url), i, { captions: L.map(cap),
+          save: isOwner() && !S.viewAs ? (n) => `nana-${dayOf(a.starts_at)}-${L[n].kind === 'before' ? 'do' : 'pislia'}-${L.filter((x, m) => m <= n && x.kind === L[n].kind).length}.jpg` : null, rotate: { deg: (n) => L[n].rot || 0, set: phMine(a.staff_id) && !S.viewAs ? (n, d) => turn(L[n], d) : null }, action: isOwner() && !S.viewAs ? { label: '🗑 Видалити фото', title: 'Видалити це фото (можуть лише власниці)', danger: true, fn: (n) => remove(L[n]) } : null }); }));
       const inp = $('input', c); if (inp) inp.onchange = () => add(k, inp.files);
     };
     host.innerHTML = `<div class="ph2"><div data-phc="before"></div><div data-phc="after"></div></div>`; draw('before'); draw('after');
