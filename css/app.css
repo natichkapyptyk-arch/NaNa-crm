@@ -837,3 +837,9 @@ body:has(.lbx) #toasts{bottom:auto;top:max(64px,calc(env(safe-area-inset-top) + 
 .moved .btn{flex:none;min-height:40px;background:var(--card);color:var(--ink)} .moved .x{flex:none;border:0;background:none;color:inherit;font-size:16px;width:40px;height:40px;margin-right:-8px;cursor:pointer;padding:0}
 @media print{.moved{display:none}}
 .fl.on{border-color:var(--yelb);background:var(--yels)} .fl .cal-cnt{margin:0} .fl-v{width:18px;text-align:center;font-weight:800;color:var(--hd)}
+.fl-up{flex:none;width:36px;justify-content:center}
+/* переставляння стовпчиків календаря за імʼя */
+.cal-hg .cal-head{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.hd-mv .cal-hg .cal-head:not(.hd-drg),.hd-mv .cal-col:not(.hd-drg){transition:transform .16s ease}
+.cal-hg .cal-head.hd-drg{position:relative;z-index:8;background:var(--yels);box-shadow:0 0 0 2px var(--yel) inset}
+.cal-col.hd-drg{z-index:5;background:var(--card);box-shadow:0 0 0 2px var(--yel),0 10px 28px rgba(0,0,0,.35)}

@@ -290,7 +290,16 @@ const Staff = (() => {
   /* ================= календар ================= */
   async function pCal(main, arg) {
     S.day = /^\d{4}-\d{2}-\d{2}$/.test(arg || '') ? arg : S.day || today();
-    const ms = [...masters()].sort((x, y) => (y.id === S.me.id) - (x.id === S.me.id));   // свій стовпчик — завжди перший, решта у звичному порядку
+    // порядок стовпчиків: за замовчуванням своя перша, решта — як у «Персоналі»; кожна може переставити під себе (зберігається на цьому пристрої)
+    const base = masters(), ms = [...base], ordKey = 'calOrd.' + S.me.id, usual = [...base].sort((x, y) => (y.id === S.me.id) - (x.id === S.me.id)).map((m) => m.id).join();
+    const sortMs = () => { const o = ls.get(ordKey, null) || [], pos = (m) => (o.includes(m.id) ? o.indexOf(m.id) : 1e3 + (m.id === S.me.id ? -1 : base.indexOf(m))); ms.sort((x, y) => pos(x) - pos(y)); };
+    sortMs();
+    const ord = { custom: () => !!ls.get(ordKey, null), set(ids) {
+      ls.set(ordKey, ids && ids.join() !== usual ? ids : null); sortMs();
+      if (!$('.cal-grid', main)) return pCal(main, S.day);
+      ms.forEach((m) => { const h = $(`.cal-hg [data-h="${m.id}"]`, main), c = $(`.cal-col[data-col="${m.id}"]`, main), p = $(`.cal-chips [data-sel="${m.id}"]`, main);
+        if (h) h.parentNode.appendChild(h); if (c) c.parentNode.appendChild(c); if (p) p.parentNode.insertBefore(p, $('label', p.parentNode)); });
+      $('#c-ord0', main)?.classList.toggle('hide', !ord.custom()); } };
     if (!S.calSel) S.calSel = 'all';   // кожен (і майстриня) одразу бачить записи всіх майстрів; свій стовпчик — фільтром угорі
     const shown = S.calSel === 'all' ? ms : ms.filter((m) => m.id === S.calSel);
     const dd = await dayData(S.day, shown.map((m) => m.id));
@@ -314,7 +323,7 @@ const Staff = (() => {
         <button class="btn sm" id="c-block" title="Закрити час або день для запису (відпустка, лікар…)">${IC.lock}<span class="cb-t"> Закрити час</span></button>
         <button class="btn pri" id="c-new" title="Створити новий запис клієнта">${IC.plus} Запис</button></div>
       <div class="chips scroll mb cal-chips">${ms.length > 1 ? `<button class="chip ${S.calSel === 'all' ? 'on' : ''}" data-sel="all" title="Показати всіх майстрів">Усі майстри</button>` : ''}${ms.map((m) => `<button class="chip ${S.calSel === m.id ? 'on' : ''}" data-sel="${m.id}" title="Лише записи майстра ${esc(m.first_name)}">${esc(m.first_name)}${S.calSel === 'all' && perM(m) ? ` <span class="chip-n">${perM(m)}</span>` : ''}</button>`).join('')}
-        <label class="chip" title="Показувати також скасовані записи" style="gap:8px"><input type="checkbox" id="c-cn" ${S.showCancel ? 'checked' : ''} style="accent-color:var(--gr)"> скасовані</label></div>
+        <label class="chip" title="Показувати також скасовані записи" style="gap:8px"><input type="checkbox" id="c-cn" ${S.showCancel ? 'checked' : ''} style="accent-color:var(--gr)"> скасовані</label><button class="btn sm ghost ${ord.custom() ? '' : 'hide'}" id="c-ord0" title="Повернути стовпчики у звичний порядок">↺ Звичний порядок</button></div>
       <div class="sm mut mb cal-sum">${sum}</div>
       <div id="c-body"></div>
       <div class="cal-days" id="c-days" role="tablist" aria-label="Дні">${(() => { let h = ''; for (let i = -7; i <= 35; i++) { const d = addDays(S.day, i);
@@ -323,14 +332,14 @@ const Staff = (() => {
       <button type="button" class="cal-flt ${S.calSel !== 'all' || S.showCancel ? 'on' : ''} ${act.some(isDue) ? 'due' : ''}" id="c-flt" title="Кого показати: майстри, скасовані записи, підсумок дня">${IC.filter}</button>
       ${S.day !== today() ? `<button type="button" class="cal-now" id="c-now" title="Повернутись до сьогодні" aria-label="Сьогодні"><span>${+today().slice(8)}</span></button>` : ''}
       <div class="cal-days-sp"></div>`;
-    const body = $('#c-body'), who = () => calFilter(main, ms, perM, sum);
+    const body = $('#c-body'), who = () => calFilter(main, ms, perM, sum, ord); $('#c-ord0').onclick = () => ord.set(null);
     $('#c-flt').onclick = who; const now = $('#c-now'); if (now) now.onclick = () => go('#/staff/cal/' + today());
     $('#st-cal').innerHTML = `<div class="seg" role="group" aria-label="Вигляд календаря"><button type="button" data-cm="grid" class="${S.calMode === 'grid' ? 'on' : ''}" title="Сітка по годинах" aria-label="Сітка">${IC.cal}</button><button type="button" data-cm="list" class="${S.calMode === 'grid' ? '' : 'on'}" title="Список" aria-label="Список">${IC.list}</button></div>
       <button type="button" class="btn ico" id="ch-lock" title="Закрити час або день для запису (відпустка, лікар…)" aria-label="Закрити час">${IC.lock}</button>`;
     $$('[data-cm]', $('#st-cal')).forEach((b) => (b.onclick = () => b.dataset.cm !== S.calMode && $('#c-mode')?.click()));
     $('#ch-lock').onclick = () => $('#c-block')?.click();
     if (!shown.length) body.innerHTML = '<div class="card empty"><div class="big">👩‍🎨</div>Немає майстрів, які приймають записи. Додайте їх у розділі «Персонал».</div>';
-    else if (S.calMode === 'grid') drawGrid(body, shown, dd, appts, who); else drawList(body, shown, dd, appts);
+    else if (S.calMode === 'grid') drawGrid(body, shown, dd, appts, who, ord); else drawList(body, shown, dd, appts);
     const nav = (d) => go('#/staff/cal/' + d);
     $('#c-prev').onclick = () => nav(addDays(S.day, -1)); $('#c-next').onclick = () => nav(addDays(S.day, 1));
     const t = $('#c-today'); if (t) t.onclick = () => nav(today());
@@ -374,13 +383,19 @@ const Staff = (() => {
     $('#c-cn').onchange = (e) => { S.showCancel = e.target.checked; pCal(main, S.day); };
   }
   // телефон: кого показати в календарі — усіх чи одного майстра, скасовані записи; тут же підсумок дня
-  function calFilter(main, ms, perM, sum) {
-    const row = (id, ic, n, k) => `<div class="list-row fl ${S.calSel === id ? 'on' : ''}" data-fs="${id}" title="Показати: ${esc(n)}">${ic}<div class="grow nm">${esc(n)}</div>${k ? `<span class="cal-cnt" title="Записів за день">${k}</span>` : ''}<span class="fl-v">${S.calSel === id ? '✓' : ''}</span></div>`;
+  function calFilter(main, ms, perM, sum, ord) {
+    const row = (id, ic, n, k, up) => `<div class="list-row fl ${S.calSel === id ? 'on' : ''}" data-fs="${id}" title="Показати: ${esc(n)}">${ic}<div class="grow nm">${esc(n)}</div>${k ? `<span class="cal-cnt" title="Записів за день">${k}</span>` : ''}${ms.length < 2 ? '' : up ? `<button type="button" class="btn ico sm fl-up" data-up="${id}" title="Поставити стовпчик на місце лівіше" aria-label="Лівіше">↑</button>` : '<span class="fl-up"></span>'}<span class="fl-v">${S.calSel === id ? '✓' : ''}</span></div>`;
     const s = sheet({ title: 'Кого показати', body: `<div class="sm mut mb">${esc(fmtDay(S.day, { day: 'numeric', month: 'long' }))}: ${sum}</div>
-      ${ms.length > 1 ? row('all', `<span class="ava s">${IC.users}</span>`, 'Усі майстри', ms.reduce((t, m) => t + perM(m), 0)) : ''}${ms.map((m) => row(m.id, avatar(m, 's'), fullName(m), perM(m))).join('')}
+      <div id="fl-l"></div>
       <label class="sw mt" title="Показувати також скасовані записи"><input type="checkbox" id="fl-cn" ${S.showCancel ? 'checked' : ''}><i></i><span class="b">Показувати скасовані записи</span></label>${$('.cal-wrap', main) && !S.calFull ? '<div><button type="button" class="btn sm mt" id="fl-fs" title="Лишити на екрані тільки сітку">⛶ Сітка на весь екран</button></div>' : ''}` });
     const draw = () => { s.close(); pCal(main, S.day); };
-    $$('[data-fs]', s.el).forEach((r) => (r.onclick = () => { S.calSel = r.dataset.fs; draw(); }));
+    const list = () => { const l = $('#fl-l', s.el);
+      l.innerHTML = (ms.length > 1 ? row('all', `<span class="ava s">${IC.users}</span>`, 'Усі майстри', ms.reduce((t, m) => t + perM(m), 0)) : '') + ms.map((m, i) => row(m.id, avatar(m, 's'), fullName(m), perM(m), i > 0)).join('')
+        + (ms.length > 1 ? `<div class="hint">Порядок стовпчиків: натискайте ↑ або затисніть імʼя вгорі сітки й потягніть убік. Він лише для вас, на цьому пристрої.</div>${ord.custom() ? '<button type="button" class="btn sm mt" id="fl-o0" title="Повернути стовпчики у звичний порядок">↺ Звичний порядок</button>' : ''}` : '');
+      $$('[data-fs]', l).forEach((r) => (r.onclick = () => { S.calSel = r.dataset.fs; draw(); }));
+      $$('[data-up]', l).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const ids = ms.map((m) => m.id), i = ids.indexOf(b.dataset.up); ids.splice(i - 1, 0, ids.splice(i, 1)[0]); ord.set(ids); list(); }));
+      const o0 = $('#fl-o0', l); if (o0) o0.onclick = () => { ord.set(null); list(); }; };
+    list();
     const fs = $('#fl-fs', s.el); if (fs) fs.onclick = () => { s.close(); calFull($('#c-body'), true, true); };
     $('#fl-cn', s.el).onchange = (e) => { S.showCancel = e.target.checked; draw(); };
   }
@@ -400,7 +415,7 @@ const Staff = (() => {
     return out;
   }
   const apHtml = (a) => `<span class="t">${fmtT(a.starts_at)}–${fmtT(a.ends_at)}${a.visits?.source === 'online' ? ' 🌐' : ''}${a.visits?.confirmed_at && a.status === 'booked' ? ' <span title="Клієнт(ка) підтвердив(ла) візит у Telegram">✅</span>' : ''}</span><b>${esc(a.clients?.name || '')}</b>${esc(svcById(a.service_id)?.name || '')}`;
-  function drawGrid(body, shown, dd, appts, who = null) {
+  function drawGrid(body, shown, dd, appts, who = null, ord = null) {
     const PX = 1.25;
     let s0 = toMin(S.settings.open_time), s1 = toMin(S.settings.close_time);
     shown.forEach((m) => { const h = hoursFor(m.id, S.day, dd.over); if (h) { s0 = Math.min(s0, h[0]); s1 = Math.max(s1, h[1]); } });
@@ -427,13 +442,14 @@ const Staff = (() => {
     // вгору-вниз гортається вся сітка (.cal-wrap), вбік — лише стовпчики майстрів (.cal-xs) разом із шапкою;
     // так палець, що йде трохи навскіс, не тягне сітку по діагоналі
     const tw = phone ? 46 : 56, cols_t = `repeat(${n},minmax(0,1fr));min-width:${n * (n > 1 ? (phone ? 128 : 150) : 200)}px`;   // ширина не залежить від довжини імен — шапка завжди рівно над стовпчиками
+    const mvT = n > 1 && ord ? '. Щоб переставити стовпчик — затисніть імʼя й потягніть убік' : '';
     const nmOf = (m) => `<span class="ch-n"><span class="ell">${esc(m.first_name)}</span>${phone && m.experience ? `<small class="ell">${esc(m.experience)}</small>` : ''}</span>`;
     // скільки візитів у кожної майстрині за день (як в EasyWeek — цифра біля імені)
     const cnt = (m) => { const k = visitGroups(appts.filter((a) => a.staff_id === m.id && a.status !== 'cancel')).length;
       return k ? `<span class="cal-cnt" title="${k} ${plural(k, 'запис', 'записи', 'записів')} за день">${k}</span>` : ''; };
     body.innerHTML = `<div class="cal-wrap" style="--tw:${tw}px">
       <div class="cal-hd">${phone ? `<button type="button" class="cal-head tm cal-fs" id="c-who" title="Кого показати: майстри, скасовані записи" aria-label="Кого показати">${IC.users.replace('<svg', '<svg width="22" height="22"')}</button>` : `<button type="button" class="cal-head tm cal-fs" id="c-fs" title="${S.calFull ? 'Вийти з повноекранного режиму (Esc)' : 'Відкрити сітку на весь екран'}">${S.calFull ? FS_OFF : FS_ON}</button>`}
-        <div class="cal-hx"><div class="cal-hg" style="grid-template-columns:${cols_t}">${shown.map((m) => canCard(m) ? `<a class="cal-head lnk" href="#/staff/team/${m.id}" title="Відкрити картку: ${esc(fullName(m))}">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</a>` : `<div class="cal-head">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</div>`).join('')}</div></div></div>
+        <div class="cal-hx"><div class="cal-hg" style="grid-template-columns:${cols_t}">${shown.map((m) => canCard(m) ? `<a class="cal-head lnk" data-h="${m.id}" draggable="false" href="#/staff/team/${m.id}" title="Відкрити картку: ${esc(fullName(m))}${mvT}">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</a>` : `<div class="cal-head" data-h="${m.id}" title="${esc(fullName(m))}${mvT}">${avatar(m, 's')}${nmOf(m)}${cnt(m)}</div>`).join('')}</div></div></div>
       <div class="cal-bd"><div class="cal-times" style="height:${H}px">${times}</div>
         <div class="cal-xs"><div class="cal-grid" style="grid-template-columns:${cols_t}">${cols}</div></div></div></div>`;
     const wrap = $('.cal-wrap', body), xs = $('.cal-xs', body), hx = $('.cal-hx', body);
@@ -458,6 +474,42 @@ const Staff = (() => {
     }));
     bindDay(body, dd);
     gridDrag(body, { s0, s1, PX, G });
+    if (n > 1 && ord) headDrag(body, ord);
+  }
+
+  /* ---- переставити стовпчик майстрині: за імʼя вгорі — мишкою одразу, пальцем затиснути ~0,4 с і тягнути вбік ---- */
+  function headDrag(body, ord) {
+    const hg = $('.cal-hg', body), hx = $('.cal-hx', body), xs = $('.cal-xs', body), wrap = $('.cal-wrap', body);
+    let d = null, done = 0;
+    const begin = (t, x, y, touch) => { const h = t.closest('[data-h]'); if (!h) return;
+      d = { i: [...hg.children].indexOf(h), x0: x, y0: y, x, touch, on: false }; d.to = d.i; if (touch) d.t = setTimeout(start, 380); };
+    const start = () => { if (!d) return;
+      d.on = true; d.h = [...hg.children]; d.c = [...$('.cal-grid', body).children]; d.w = d.h[d.i].getBoundingClientRect().width; d.l0 = hx.scrollLeft;
+      [d.h[d.i], d.c[d.i]].forEach((e) => e.classList.add('hd-drg')); wrap.classList.add('hd-mv'); document.body.classList.add('cal-dragging');
+      hideTip(); try { navigator.vibrate && navigator.vibrate(12); } catch (e) { /* */ }
+      d.k = setInterval(() => { const r = hx.getBoundingClientRect(), s = Math.abs(d.x - d.x0) < 8 ? 0 : d.x < r.left + 36 ? -9 : d.x > r.right - 36 ? 9 : 0;   // біля краю — сітка сама їде вбік
+        if (s) { hx.scrollLeft += s; xs.scrollLeft = hx.scrollLeft; place(); } }, 30); };
+    const place = () => { const last = d.h.length - 1, dx = Math.max(-d.i * d.w, Math.min((last - d.i) * d.w, d.x - d.x0 + hx.scrollLeft - d.l0));
+      d.to = Math.max(0, Math.min(last, Math.round(d.i + dx / d.w)));
+      d.h.forEach((h, j) => { const v = j === d.i ? dx : j > d.i && j <= d.to ? -d.w : j < d.i && j >= d.to ? d.w : 0; [h, d.c[j]].forEach((e) => (e.style.transform = v ? `translateX(${v}px)` : '')); }); };
+    const end = (keep = true) => { if (!d) return; const x = d; d = null; clearTimeout(x.t); clearInterval(x.k); if (!x.on) return;
+      done = Date.now(); document.body.classList.remove('cal-dragging'); wrap.classList.remove('hd-mv');
+      [...x.h, ...x.c].forEach((e) => { e.style.transform = ''; e.classList.remove('hd-drg'); });
+      if (!keep || x.to === x.i) return;
+      const ids = x.h.map((h) => h.dataset.h); ids.splice(x.to, 0, ids.splice(x.i, 1)[0]); ord.set(ids); };
+    hg.addEventListener('touchstart', (e) => { end(false); if (e.touches.length === 1) begin(e.target, e.touches[0].clientX, e.touches[0].clientY, true); }, { passive: true });
+    hg.addEventListener('touchmove', (e) => { if (!d) return; const t = e.touches[0];
+      if (!d.on) { if (Math.hypot(t.clientX - d.x0, t.clientY - d.y0) > 8) { clearTimeout(d.t); d = null; } return; }   // палець одразу поїхав — це звичайне гортання
+      e.preventDefault(); d.x = t.clientX; place(); }, { passive: false });
+    hg.addEventListener('touchend', (e) => { if (d && d.on) e.preventDefault(); end(); });
+    hg.addEventListener('touchcancel', () => end(false));
+    hg.addEventListener('contextmenu', (e) => { if (d && d.touch) e.preventDefault(); });
+    hg.addEventListener('dragstart', (e) => e.preventDefault());
+    hg.addEventListener('click', (e) => { if (Date.now() - done < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+    hg.addEventListener('mousedown', (e) => { if (e.button) return; begin(e.target, e.clientX, e.clientY, false); if (!d) return;
+      const mv = (v) => { if (!d) return; d.x = v.clientX; if (!d.on) { if (Math.abs(d.x - d.x0) < 7) return; start(); } place(); };
+      const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); end(); };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); });
   }
 
   /* ---- перетягування запису в сітці: мишкою одразу, пальцем — затиснути ~0,4 с і тягнути ---- */
