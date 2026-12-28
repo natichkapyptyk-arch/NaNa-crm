@@ -543,10 +543,13 @@ const Staff = (() => {
     const h = Math.floor(m / 60) * 60, near = Math.floor(m / 15) * 15, base = kDate(S.day, 720).getTime() - 720 * 6e4;
     const bz = [...dd.appts.filter((a) => a.staff_id === mid && ['booked', 'done'].includes(a.status)), ...dd.blocks.filter((b) => b.staff_id === mid)].map((v) => [Date.parse(v.starts_at), Date.parse(v.ends_at)]);
     const taken = (t) => bz.some(([a, b]) => a <= base + t * 6e4 && b > base + t * 6e4), date = fmtDay(S.day, { day: 'numeric', month: 'short', year: 'numeric' }).replace('.', '');
+    // «Закрити час»: від першої вільної чверті цієї години, на годину або до наступного запису; майстриня закриває лише свій час
+    const free = [0, 15, 30, 45].map((k) => h + k).find((t) => !taken(t)) ?? null, next = free == null ? 0 : Math.min(free + 60, 1439, ...bz.map(([a]) => Math.round((a - base) / 6e4)).filter((t) => t > free));
     const s = sheet({ title: `${date} · ${esc(byId(mid)?.first_name || '')}`,
       body: [0, 15, 30, 45].map((k) => h + k).map((t) => (taken(t) ? `<button type="button" class="tmq-r" disabled><span>${toHM(t)}</span><small>зайнято</small></button>`
-        : `<button type="button" class="tmq-r" data-tq="${t}" title="Новий запис на ${toHM(t)}"${t === near ? ' autofocus' : ''}><span>${toHM(t)}</span></button>`)).join(''),
-      foot: '<button type="button" class="btn" data-c title="Закрити без запису">Закрити</button>' });
+        : `<button type="button" class="tmq-r" data-tq="${t}" title="Новий запис на ${toHM(t)}"${t === near ? ' autofocus' : ''}><span>${toHM(t)}</span></button>`)).join('')
+        + (free == null || !(isBoss() || mid === S.me.id) ? '' : `<button type="button" class="tmq-r tmq-b" data-tb title="Обід, перерва чи інша справа — клієнти не зможуть записатись на цей час"><span>${IC.lock} Закрити час</span><small>обід, перерва</small></button>`),
+      foot: '<button type="button" class="btn" data-c title="Сховати це віконце">Скасувати</button>' });
     s.ov.classList.add('tmq');
     if (innerWidth >= 760) {   // компʼютер і планшет — невелике віконце біля місця натискання
       const w = s.el.offsetWidth, eh = s.el.offsetHeight; s.el.style.position = 'absolute';
@@ -554,6 +557,7 @@ const Staff = (() => {
     }
     $('[data-c]', s.el).onclick = () => s.close();
     $$('[data-tq]', s.el).forEach((b) => (b.onclick = () => { s.close(); onPick(+b.dataset.tq); }));
+    const tb = $('[data-tb]', s.el); if (tb) tb.onclick = () => { s.close(); blockSheet({ mid, day: S.day, from: free, to: next }); };
   }
 
   /* ---- переставити стовпчик майстрині: за імʼя вгорі — мишкою одразу, пальцем затиснути ~0,4 с і тягнути вбік ---- */
@@ -1466,13 +1470,13 @@ const Staff = (() => {
   }
 
   /* ================= закрити час ================= */
-  function blockSheet({ mid = null, day = today() } = {}) {
+  function blockSheet({ mid = null, day = today(), from = 780, to = 840 } = {}) {
     if (!isBoss()) mid = S.me.id;
     const s = sheet({ title: 'Закрити час для запису', body: `
       <label class="lb" for="bl-m">Майстер</label><select class="inp" id="bl-m" ${isBoss() ? '' : 'disabled'}>${(isBoss() ? masters() : [S.me]).map((m) => `<option value="${m.id}" ${m.id === mid ? 'selected' : ''}>${esc(fullName(m))}</option>`).join('')}</select>
       <label class="lb" for="bl-d">Дата</label><input class="inp" type="date" id="bl-d" value="${day}">
       <label class="sw mt" title="Закрити весь день — клієнти не зможуть записатись"><input type="checkbox" id="bl-all"><i></i><span class="b">Вихідний на весь день</span></label>
-      <div id="bl-part"><div class="two"><div><label class="lb" for="bl-a">З</label><input class="inp" type="time" id="bl-a" step="600" value="13:00"></div><div><label class="lb" for="bl-b">До</label><input class="inp" type="time" id="bl-b" step="600" value="14:00"></div></div></div>
+      <div id="bl-part"><div class="two"><div><label class="lb" for="bl-a">З</label><input class="inp" type="time" id="bl-a" step="300" value="${toHM(from)}"></div><div><label class="lb" for="bl-b">До</label><input class="inp" type="time" id="bl-b" step="300" value="${toHM(to)}"></div></div></div>
       <label class="lb" for="bl-r">Причина <span class="req">*</span></label><input class="inp" id="bl-r" placeholder="Обід, лікар, навчання…" maxlength="80">
       <div class="chips mt">${['Обід', 'Особисті справи', 'Лікар', 'Навчання', 'Відпустка'].map((r) => `<button class="chip" data-r="${r}" title="Вставити причину">${r}</button>`).join('')}</div>`,
       foot: `<button class="btn" data-x2 title="Закрити без збереження">Скасувати</button><button class="btn dark" id="bl-ok" title="Закрити цей час для запису">${IC.lock} Закрити час</button>` });
