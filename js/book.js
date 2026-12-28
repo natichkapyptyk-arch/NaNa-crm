@@ -61,8 +61,8 @@ const Client = (() => {
     return out;
   }
   const masterServices = (mid) => [...(C.ms.get(mid) || new Map()).values()].filter((x) => C.svc.has(x.service_id));
-  function nearDays(mid, n = 5, cat = '') {
-    const list = masterServices(mid).filter((x) => !cat || C.svc.get(x.service_id).category === cat);
+  function nearDays(mid, n = 5, cat = '', sid = null) {   // sid — дні саме для цієї послуги (прийшли з «Наших робіт»)
+    const list = masterServices(mid).filter((x) => (sid ? x.service_id === sid : !cat || C.svc.get(x.service_id).category === cat));
     if (!list.length) return [];
     const dur = Math.min(...list.map((x) => x.dur)); const out = []; const t = today();
     for (let i = 0; i <= C.settings.max_days && out.length < n; i++) { const d = addDays(t, i); if (slots(mid, dur, d).length) out.push(d); }
@@ -151,20 +151,20 @@ const Client = (() => {
       `<button class="chip ${st.cat === c ? 'on' : ''}" data-cat="${esc(c)}" title="Майстри, які роблять: ${esc(c.toLowerCase())}">${esc(c)}</button>`).join('')}</div>`;
     const cards = ms.map((m) => {
       const list = masterServices(m.id).filter((x) => !st.cat || C.svc.get(x.service_id).category === st.cat);
-      const from = Math.min(...list.map((x) => +x.price)); let days = nearDays(m.id, 14, st.cat);
+      const from = Math.min(...list.map((x) => +x.price)); let days = nearDays(m.id, 14, st.cat, st.want);
       // день вашого візиту — завжди серед днів (якщо в майстрині є вільний час) і виділений
       // «ваш візит» — лише в майстрині, до якої вже є послуга в кошику (у решти цей день — звичайний, якщо він вільний)
       const vd = visitDay(), mineV = vd && st.cart.some((x) => x.mid === m.id && dayOf(new Date(x.s).toISOString()) === vd);
-      if (vd && !days.includes(vd) && slots(m.id, Math.min(...list.map((x) => x.dur)), vd).length) days = [...days.slice(0, 13), vd].sort();
+      if (vd && !days.includes(vd) && slots(m.id, Math.min(...list.filter((x) => !st.want || x.service_id === st.want).map((x) => x.dur)), vd).length) days = [...days.slice(0, 13), vd].sort();
       const cats = [...new Set(list.map((x) => C.svc.get(x.service_id).category))].join(' · ');
-      return `<div class="m-card" data-m="${m.id}" title="Обрати майстра ${esc(m.first_name)} і подивитись послуги">
+      return { free: days.length > 0, h: `<div class="m-card" data-m="${m.id}" title="Обрати майстра ${esc(m.first_name)} і подивитись послуги">
         ${avatar(m, 'l')}<div class="grow"><div class="nm">${esc(fullName(m))}</div><div class="rl">${esc(m.experience || cats)}</div>
         ${m.bio ? `<div class="bio">${esc(m.bio)}</div>` : ''}
         <div class="from">${esc(cats)} · від ${money(from)}</div>
         ${arrows(`<div class="days">${days.length ? days.map((d) => d === vd && mineV ? `<span class="dchip visit" data-m="${m.id}" data-day="${d}" title="День вашого візиту: ${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))} — додати послугу на цей день"><span>ваш візит</span><b>${+d.slice(8)}</b></span>`
           : `<span class="dchip" data-m="${m.id}" data-day="${d}" title="Найближчий вільний день: ${esc(fmtDay(d, { weekday: 'long', day: 'numeric', month: 'long' }))}"><span>${esc(relDay(d).split(',')[0])}</span><b>${+d.slice(8)}</b></span>`).join('')
-          : '<span class="dchip none">Немає вільного часу</span>'}</div>`)}</div></div>`;
-    }).join('');
+          : '<span class="dchip none">Немає вільного часу</span>'}</div>`)}</div></div>` };
+    }).sort((a, b) => b.free - a.free).map((x) => x.h).join('');   // спершу ті, до кого можна записатись; решта порядку — як у «Персоналі»
     const wantBar = st.want && C.svc.get(st.want) ? `<div class="want-bar">Хто робить «${esc(C.svc.get(st.want).name)}» <button class="chip" id="want-x" title="Показати всіх майстрів">✕ Усі майстри</button></div>` : '';
     return `${stepsBar()}<div class="st-title"><h2>${st.cart.length ? 'Додайте ще послугу' : 'Оберіть майстра'}</h2></div>${st.want ? wantBar : cats}
       ${cards || '<div class="empty"><div class="big">🍌</div>Поки немає майстрів для онлайн-запису. Зателефонуйте нам, будь ласка.</div>'}`;
